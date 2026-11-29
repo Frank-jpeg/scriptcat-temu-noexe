@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TEMU单店巡查脚本
 // @namespace    https://local.temu.single.inspector
-// @version      1.9.27
+// @version      1.9.28
 // @description  单店铺 TEMU 巡查：抽检结果、JIT 逾期、合规中心、违规信息、VMI 未收货、价格申报、退货包裹、资金余额
 // @match        https://agentseller.temu.com/*
 // @match        https://seller.kuajingmaihuo.com/*
@@ -17,7 +17,7 @@
 (function () {
   'use strict';
 
-  const SCRIPT_VERSION = '1.9.27';
+  const SCRIPT_VERSION = '1.9.28';
   const APP_ID = '__temu_single_store_script_v8';
   const PANEL_ID = `${APP_ID}_panel`;
   const RESULT_DIALOG_ID = `${APP_ID}_result_dialog`;
@@ -52,7 +52,7 @@
     govern: 'https://agentseller.temu.com/govern/dashboard',
     shipping: 'https://seller.kuajingmaihuo.com/main/order-manager/shipping-list',
     exception_notice: 'https://seller.kuajingmaihuo.com/wms/exception/notice',
-    violation: 'https://agentseller.temu.com/wms/stock-mgt/violation-message',
+    violation: 'https://agentseller.temu.com/wms/stock-mgt/violation-message-new/purchase-violation',
     limited: 'https://agentseller.temu.com/labor/limited/list',
     price_rule: 'https://agentseller.temu.com/main/adjust-price-manage/order-price',
     return_order: 'https://seller.kuajingmaihuo.com/wms/stock-mgt/return-order-mgt',
