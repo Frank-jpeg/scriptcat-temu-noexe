@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         上新生命周期-3-增加库存 自改版可视化业务日志
 // @namespace    https://www.goldabcd.com/
-// @description  增加库存（自改版，无需下载器EXE，复用提交核价运行日志）
+// @description  增加库存（自改版，无需下载器EXE，复用提交核价运行日志；支持手动维护跳过加库存的 SKU ID）
 // @author       TonyTonyYang
 // @match        https://agentseller.temu.com/newon/product-select*
-// @version      2026.0803.2
+// @version      2026.1201.1
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_registerMenuCommand
@@ -31,6 +31,9 @@ const NOEXE_DEFAULT_CONFIG = {
 ];
 const NOEXE_LOG_EVENT = "goldabcd-noexe-log-event";
 const NOEXE_SCRIPT_NAME = "上新生命周期-3-增加库存 自改版可视化";
+const NOEXE_SKIP_SKU_STORAGE_KEY = "goldabcd_noexe_skip_sku_ids_v1";
+let noExeSkipSkuIds = [];
+let noExeSkipSkuSet = new Set();
 const noExeOriginalConsoleLog = console.log.bind(console);
 let noExeLogCounter = 0;
 
@@ -416,6 +419,134 @@ function noExeBusinessLogTitle(text) {
     return "业务明细";
 }
 
+// ===== 跳过加库存 SKU 名单（菜单手动维护，运行时生效） =====
+function noExeNormalizeSkipSkuIds(list) {
+    if (!Array.isArray(list)) list = [list];
+    const result = [];
+    const seen = new Set();
+    list.forEach(function(item) {
+        String(item === undefined || item === null ? "" : item)
+            .split(/[\s,，;；、]+/)
+            .forEach(function(part) {
+                const id = part.trim();
+                if (/^\d+$/.test(id) && !seen.has(id)) {
+                    seen.add(id);
+                    result.push(id);
+                }
+            });
+    });
+    return result;
+}
+
+function noExeReadSkipSkuRaw() {
+    try {
+        if (typeof GM_getValue === "function") {
+            const value = GM_getValue(NOEXE_SKIP_SKU_STORAGE_KEY, null);
+            if (value !== null && value !== undefined && String(value).trim() && typeof value.then !== "function") {
+                return String(value);
+            }
+        }
+    } catch (e) {
+        noExeBusinessLog("跳过 SKU 名单读取 GM 失败，改用 localStorage", e);
+    }
+    try {
+        return localStorage.getItem(NOEXE_SKIP_SKU_STORAGE_KEY);
+    } catch (e) {
+        return null;
+    }
+}
+
+function noExeWriteSkipSkuIds(ids) {
+    const text = JSON.stringify(ids);
+    try {
+        localStorage.setItem(NOEXE_SKIP_SKU_STORAGE_KEY, text);
+    } catch (e) {
+        noExeBusinessLog("跳过 SKU 名单保存 localStorage 失败", e);
+    }
+    try {
+        if (typeof GM_setValue === "function") {
+            GM_setValue(NOEXE_SKIP_SKU_STORAGE_KEY, text);
+        }
+    } catch (e) {
+        noExeBusinessLog("跳过 SKU 名单保存 GM 失败", e);
+    }
+}
+
+function noExeLoadSkipSkuIds() {
+    const raw = noExeReadSkipSkuRaw();
+    if (!raw) {
+        noExeSkipSkuIds = [];
+    } else {
+        try {
+            noExeSkipSkuIds = noExeNormalizeSkipSkuIds(JSON.parse(raw));
+        } catch (e) {
+            noExeSkipSkuIds = noExeNormalizeSkipSkuIds(raw);
+        }
+    }
+    noExeSkipSkuSet = new Set(noExeSkipSkuIds);
+    return noExeSkipSkuIds;
+}
+
+function noExeSaveSkipSkuIds(ids) {
+    noExeSkipSkuIds = noExeNormalizeSkipSkuIds(ids);
+    noExeSkipSkuSet = new Set(noExeSkipSkuIds);
+    noExeWriteSkipSkuIds(noExeSkipSkuIds);
+    noExeBusinessLog("跳过加库存 SKU 名单已保存，共 " + noExeSkipSkuIds.length + " 个：" + (noExeSkipSkuIds.join(", ") || "无"));
+    return noExeSkipSkuIds;
+}
+
+function noExeIsSkipSkuId(productSkuId) {
+    return noExeSkipSkuSet.has(String(productSkuId === undefined || productSkuId === null ? "" : productSkuId).trim());
+}
+
+function noExeRegisterSkipSkuMenu() {
+    // 菜单不可用时的兜底：控制台可直接调用
+    window.noExeSkipSku = {
+        add: function(ids) {
+            return noExeSaveSkipSkuIds(noExeLoadSkipSkuIds().concat(noExeNormalizeSkipSkuIds(ids)));
+        },
+        list: function() {
+            return noExeLoadSkipSkuIds().slice();
+        },
+        set: function(ids) {
+            return noExeSaveSkipSkuIds(ids);
+        },
+        clear: function() {
+            return noExeSaveSkipSkuIds([]);
+        }
+    };
+
+    if (typeof GM_registerMenuCommand !== "function") return;
+
+    GM_registerMenuCommand("添加跳过加库存的 SKU ID", function() {
+        const input = window.prompt(
+            "输入要跳过加库存的 SKU ID（多个用空格、逗号或换行分隔，只保留纯数字）\n" +
+            "名单里的 SKU 不会被自动补库存，库存可以保持为 0\n\n当前共 " + noExeSkipSkuIds.length + " 个",
+            ""
+        );
+        if (input === null) return;
+        const added = noExeNormalizeSkipSkuIds(input);
+        if (!added.length) {
+            window.alert("没识别到有效 SKU ID（必须是纯数字）");
+            return;
+        }
+        const merged = noExeSaveSkipSkuIds(noExeLoadSkipSkuIds().concat(added));
+        window.alert("已添加 " + added.length + " 个，当前共 " + merged.length + " 个：\n" + (merged.join("\n") || "无"));
+    });
+
+    GM_registerMenuCommand("编辑/清空 跳过 SKU ID 名单", function() {
+        const current = noExeLoadSkipSkuIds();
+        const input = window.prompt(
+            "每行一个 SKU ID，编辑后点确定保存；删掉某行就是移除，全部清空就是不再跳过任何 SKU",
+            current.join("\n")
+        );
+        if (input === null) return;
+        const next = noExeSaveSkipSkuIds(input);
+        window.alert("已保存，共 " + next.length + " 个：\n" + (next.join("\n") || "无（不跳过任何 SKU）"));
+    });
+}
+// ===== /跳过加库存 SKU 名单 =====
+
 async function postTemu(url, data) {
     const logToken = noExeLogStart(url);
     let logFinished = false;
@@ -466,7 +597,11 @@ async function postTemu(url, data) {
     'use strict';
     const mallId = localStorage.getItem('agentseller-mall-info-id');
     window.mallId = mallId;
-    
+
+    noExeLoadSkipSkuIds();
+    noExeRegisterSkipSkuMenu();
+    noExeBusinessLog("跳过加库存 SKU 名单加载完成，共 " + noExeSkipSkuIds.length + " 个" + (noExeSkipSkuIds.length ? "：" + noExeSkipSkuIds.join(", ") : ""));
+
     const skeyInfo = await getSkey(mallId);
     if(!skeyInfo) return;
 
@@ -569,6 +704,9 @@ async function postTemu(url, data) {
                 for (let k = 0; k < data.productSkuSummaries.length; k++) {
                     let productSkuSummary = data.productSkuSummaries[k];
                     let productSkuId = productSkuSummary.productSkuId;
+                    if (noExeIsSkipSkuId(productSkuId)) {
+                        continue;
+                    }
                     productSkuIdList.push(productSkuId);
                     if(isSemiHosted){//半托
                         if (productSkuSummary.virtualStock >= 100) {
