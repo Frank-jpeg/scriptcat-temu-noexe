@@ -6,7 +6,7 @@
 // @match        https://agentseller.temu.com/goods/list*
 // @match        https://agentseller.temu.com/goods/edit*
 // @grant        none
-// @version      1.1.0
+// @version      1.2.0
 // @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // ==/UserScript==
@@ -386,8 +386,34 @@ function buildConfirmed(row, note) {
         if (rundata.pTitle) rundata.pTitle.style.display = 'none';
 
         // ---------- 第 1 步 ----------
-        const step1 = card('① 选一个商品模板', '以后每批都用这个模板，不用再填一遍');
+        const step1 = card('① 选一个商品模板', '同一品类的款共用一个模板；换品类就换一个。要加新模板：打开一个已上架商品的编辑页，点右上角「存为模板」');
         step1.appendChild(rundata.divModel);
+        const btnDelModel = el('button', 'border:none;background:transparent;color:' + C.red + ';font-size:12px;cursor:pointer;padding:4px 0;display:none;', '删除这个模板');
+        btnDelModel.onclick = async () => {
+            const id = rundata.selectedModel.value;
+            if (!id) return;
+            const opt = rundata.selectedModel.selectedOptions[0];
+            const name = opt ? opt.textContent : id;
+            if (!confirm('确定删除模板「' + name + '」吗？\n\n删了就找不回来了。正在用它的批次会停住。')) return;
+            try {
+                await productModelDel(mallId, id);
+                await loadProductModel();
+                rundata.selectedModel.innerHTML = '';
+                rundata.selectedModel.appendChild(new Option('--请选择商品模板--', ''));
+                ((productModelListData && productModelListData.productModelList) || []).forEach(item => {
+                    rundata.selectedModel.appendChild(new Option(item.text, item.modelId));
+                });
+                rundata.selectedModel.dispatchEvent(new Event('change', { bubbles: true }));
+                btnDelModel.style.display = 'none';
+            } catch (e) {
+                alert('删除失败：' + (e && e.message ? e.message : e));
+            }
+        };
+        step1.appendChild(btnDelModel);
+        // 选中了模板才显示删除入口
+        rundata.selectedModel.addEventListener('change', () => {
+            btnDelModel.style.display = rundata.selectedModel.value ? 'block' : 'none';
+        });
         body.appendChild(step1);
 
         // ---------- 第 2 步 ----------
@@ -562,6 +588,64 @@ function buildConfirmed(row, note) {
                 if (s.failed > 0) btnRetry.style.display = 'block';
             }
         };
+    }
+
+    // ===== 模板管理：编辑页「存为模板」 =====
+    // 只用已验证的只读接口 product/query，不猜草稿接口。
+    function installTemplateCapture() {
+        if (String(location.pathname || '').indexOf('/goods/edit') !== 0) return;
+
+        const box = document.createElement('div');
+        box.id = 'temuTemplateCapture';
+        box.style.cssText = 'z-index:99999;position:fixed;top:70px;right:16px;' +
+            'background:#fff;border:1px solid #e5e5ea;border-radius:12px;padding:10px 12px;' +
+            'box-shadow:0 6px 24px rgba(0,0,0,.16);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;' +
+            'font-size:13px;color:#1c1c1e;max-width:300px;';
+
+        const tip = document.createElement('div');
+        tip.style.cssText = 'font-size:12px;color:#8e8e93;margin-bottom:8px;line-height:1.5;';
+        tip.textContent = '把这一款存成模板。以后同一品类的款都用它，不用再填类目和属性。';
+        box.appendChild(tip);
+
+        const btn = document.createElement('button');
+        btn.textContent = '存为模板';
+        btn.style.cssText = 'width:100%;border:none;background:#007aff;color:#fff;border-radius:10px;' +
+            'padding:9px 12px;cursor:pointer;font-size:14px;font-weight:600;';
+        box.appendChild(btn);
+
+        const msg = document.createElement('div');
+        msg.style.cssText = 'margin-top:8px;font-size:12px;line-height:1.5;word-break:break-all;';
+        box.appendChild(msg);
+
+        btn.onclick = async () => {
+            const params = new URLSearchParams(location.search);
+            const pid = params.get('productId') || '';
+            if (!pid) {
+                msg.style.color = '#ff3b30';
+                msg.textContent = '没识别到商品 ID。草稿页不能存模板——请到商品列表里找一个已上架的商品，点「编辑」打开后再存。';
+                return;
+            }
+            const name = prompt('给这个模板起个名字，比如「抱枕」「毯子」', '');
+            if (!name || !name.trim()) { msg.textContent = ''; return; }
+            const clean = name.trim();
+            btn.disabled = true;
+            btn.textContent = '正在保存…';
+            msg.style.color = '#8e8e93';
+            msg.textContent = '';
+            try {
+                await captureTemplate(pid, clean);
+                btn.textContent = '已存好';
+                msg.style.color = '#34c759';
+                msg.textContent = '模板「' + clean + '」已存到本店。去商品列表页打开上架面板，就能在第 1 步选到它。';
+            } catch (e) {
+                btn.disabled = false;
+                btn.textContent = '存为模板';
+                msg.style.color = '#ff3b30';
+                msg.textContent = '存模板失败：' + (e && e.message ? e.message : e);
+            }
+        };
+
+        document.body.appendChild(box);
     }
 
 // 本地适配层：把原脚本对杨总下载器(127.0.0.1:3000)的依赖换成页面内实现。
@@ -1006,8 +1090,12 @@ async function captureTemplate(productId, name) {
     let intervalId;//定时器句柄
 
     await loadProductModel();
-    // 原下载器任务队列已移除：直接开一个本地任务面板
-    createPanel([{ tableid: null, selectedModel: "", excelPath: "", imagePath: "" }]);
+    // 商品编辑页只显示「存为模板」按钮；商品列表页才开上架面板
+    if (String(location.pathname || '').indexOf('/goods/edit') === 0) {
+        installTemplateCapture();
+    } else {
+        createPanel([{ tableid: null, selectedModel: "", excelPath: "", imagePath: "" }]);
+    }
 
     const expHuohao = [
     ]
