@@ -50,3 +50,11 @@ test('模板原始属性、包装和每行 SKU 按平台字段提交，回读缺
  read.productPropertyList=[];read.productWhExtAttr.productOrigin=null;read.productSkcList[0].productSkuList[0].productSkuWhExtAttr=null;
  assert.deepEqual(plain(ctx.listingDraftDifferences(body,read)),['商品属性','产地','SKU 2 体积、重量或敏感属性']);
 });
+
+test('平台即使成功返回，回读轮播换序、详情漏图或 SKU 主图串款仍会提示待核对',()=>{
+ const draft=queryFixture(),body=plain(ctx.buildListingSubmitModel(ctx.buildTemplateModel(draft).model));
+ body.carouselImageUrls=['01','03'];draft.carouselImageUrls=['03','01'];
+ const layer=imgUrl=>({contentList:[{imgUrl}]});body.goodsLayerDecorationReqs=['01','06'].map(layer);draft.goodsLayerDecorationVOList=[layer('01')];
+ body.materialImgUrl=draft.materialImgUrl='03';body.productSkcReqs[0].productSkuReqs.forEach((sku,i)=>{const read=draft.productSkcList[0].productSkuList[i];sku.supplierPrice=read.supplierPrice;sku.thumbUrl=['03','06'][i];read.thumbUrl='03';});
+ assert.deepEqual(plain(ctx.listingDraftDifferences(body,draft)),['轮播图或顺序','详情图或顺序','SKU 2 主图']);
+});

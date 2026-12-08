@@ -1,12 +1,12 @@
 // ==UserScript==
-// @name         商品上架全托版自改版 v1.7.6
+// @name         商品上架全托版自改版 v1.7.7
 // @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
 // @description  上架商品（全托管）；断点续传、可续跑失败项；表格/图片/模板在浏览器内处理，不依赖杨总下载器
 // @author       TonyTonyYang（改造：去除下载器依赖 + 续传）
 // @match        https://agentseller.temu.com/goods/list*
 // @match        https://agentseller.temu.com/goods/edit*
 // @grant        none
-// @version      1.7.6
+// @version      1.7.7
 // @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // ==/UserScript==
@@ -337,7 +337,7 @@ function buildConfirmed(row, note) {
 }
 
     // 由 build.py 注入，与脚本头 @version 保持一致。
-    const SCRIPT_VERSION = '1.7.6';
+    const SCRIPT_VERSION = '1.7.7';
     // ===== 图片规则 / SKU 配置：统一给界面与执行前校验使用 =====
     function listingSkus(productModel) {
         const skcs = productModel && productModel.model && productModel.model.productSkcReqs;
@@ -1245,7 +1245,8 @@ function buildConfirmed(row, note) {
         runRow.appendChild(btnRetry);
         runRow.appendChild(btnStop);
         stat.appendChild(runRow);
-        body.appendChild(stat);
+        stat.classList.add('wz-progress');
+        body.prepend(stat);
 
         // 原来的 infoDiv 留着兜底，藏起来
         if (rundata.infoDiv) { rundata.infoDiv.style.display = 'none'; }
@@ -1306,7 +1307,7 @@ function buildConfirmed(row, note) {
                 });
                 if (key === 'images' && info && info.total) {
                     imgRow.style.display = 'flex';
-                    imgText.textContent = '第 ' + info.seq + ' / ' + info.total + ' 张图';
+                    imgText.textContent = '已确认 ' + info.seq + ' / ' + info.total + ' 张图';
                     imgBar.style.width = Math.round(info.seq / info.total * 100) + '%';
                 } else if (key === 'submit') {
                     imgRow.style.display = 'none';
@@ -1330,7 +1331,7 @@ function buildConfirmed(row, note) {
                 }
                 // 跑起来：收起前 3 步，把进度卡顶到眼前；跑完再展开
                 box.querySelectorAll('.wz-step').forEach(s => { s.style.display = on ? 'none' : ''; });
-                if (on && stat.scrollIntoView) stat.scrollIntoView({ block: 'start', behavior: 'smooth' });
+                box.scrollTop = 0;
             },
             setStats(s, rows) {
                 nDone.textContent = s.done;
@@ -1496,6 +1497,7 @@ async function postTemu(url, data, mallIdInput) {
         },
         body: JSON.stringify(data)
     });
+    if (res.status === 429) throw new Error('平台限流（HTTP 429）');
     return res.json();
 }
 
@@ -1876,6 +1878,14 @@ function listingDraftDifferences(body, draft) {
     check('商品名称', body.productName, draft.productName);
     check('英文名称', body.productI18nReqs, draft.productI18nList);
     const expected = body.productSkcReqs[0], actual = draft.productSkcList?.[0];
+    // 草稿中的图片必须与发送顺序一致；成分等可换序的列表仍按值匹配。
+    const orderedImages = (label, wanted, got) => {
+        if (wanted?.length && (!Array.isArray(got) || wanted.length !== got.length || wanted.some((url,i) => url !== got[i]))) missing.push(label);
+    };
+    orderedImages('轮播图或顺序',body.carouselImageUrls,draft.carouselImageUrls);
+    const detailUrls = layers => (layers || []).flatMap(layer => (layer.contentList || []).map(item => item.imgUrl || item.imageUrl).filter(Boolean));
+    orderedImages('详情图或顺序',detailUrls(body.goodsLayerDecorationReqs),detailUrls(draft.goodsLayerDecorationVOList || draft.goodsLayerDecorationReqs));
+    check('素材图',body.materialImgUrl,draft.materialImgUrl);
     check('货号', expected.extCode, actual?.extCode);
     const rows = (actual?.productSkuList || []).slice();
     if (rows.length !== expected.productSkuReqs.length) missing.push('SKU 数量');
@@ -1884,6 +1894,7 @@ function listingDraftDifferences(body, draft) {
         const index = rows.findIndex(row => listingValuesMatch(sku.productSkuSpecReqs, row.productSkuSpecList));
         if (index < 0) { missing.push(prefix + '规格'); return; }
         const [row] = rows.splice(index, 1);
+        check(prefix + '主图',sku.thumbUrl,row.thumbUrl);
         check(prefix + '价格', sku.supplierPrice, row.supplierPrice);
         check(prefix + '体积、重量或敏感属性', sku.productSkuWhExtAttrReq, listingWarehouse(row.productSkuWhExtAttr));
         check(prefix + '分类或件数', sku.productSkuMultiPackReq, listingMultiPack(row.productSkuMultiPack));
@@ -1990,7 +2001,7 @@ async function computeFileInfo(rundata, huohao, fileInfo, width, height, mode) {
     const out = [];
     for (let i = 0; i < fileInfo.length; i++) {
         const item = fileInfo[i];
-        const file = resolveImageFile(rundata, huohao, folder, i + 1, mode);
+        const file = resolveImageFile(rundata, huohao, folder, item.seq ?? (i + 1), mode);
         const jpeg = await normalizeToJpeg(file, width, height);
         const bytes = new Uint8Array(await jpeg.arrayBuffer());
         out.push(Object.assign({}, item, { md5: md5(bytes), blob: jpeg, size: bytes.length }));
@@ -2368,6 +2379,32 @@ async function captureTemplate(productId, name) {
     // ===== 主流程（续传版）=====
     // opts.onlyRetry = true 时只处理「失败 + 未完成」的款。
     // 每款独立记账：图片回执、草稿号、写前意图、失败原因，任何一步中断都能续跑。
+    // 最多两张在途；分配序号是同步的。任何失败都先等在途任务退出，不提交半套图片。
+    async function collectListingImages(sequences, upload, record, stopped) {
+        let next = 0, failure, writes = Promise.resolve();
+        const receipts = new Map();
+        async function worker() {
+            while (!failure && !stopped() && next < sequences.length) {
+                const seq = sequences[next++];
+                try {
+                    const receipt = await upload(seq);
+                    if (receipt?.seq !== seq || !receipt.md5 || !/^https?:\/\//i.test(receipt.url || '') || !new URL(receipt.url).hostname)
+                        throw new Error('图片回执无效');
+                    receipts.set(seq, receipt);
+                    // 串行写账本，以免较早的异步写覆盖已收到的另一张图。
+                    const snapshot = [...receipts.values()].sort((a,b) => a.seq-b.seq);
+                    writes = writes.then(() => record(snapshot));
+                    await writes;
+                } catch (e) { if (!failure) failure = new Error('第 ' + seq + ' 张图：' + (e.message || e)); }
+            }
+        }
+        await Promise.all([worker(), worker()]);
+        if (stopped()) return null;
+        if (failure) throw failure;
+        if (!sequences.length || receipts.size !== sequences.length) throw new Error('图片回执不完整');
+        return receipts;
+    }
+
     async function mainFun(rundata, actionName, opts) {
         opts = opts || {};
         const action = actionName === "上架" ? "submit" : "save";
@@ -2387,6 +2424,9 @@ async function captureTemplate(productId, name) {
         };
 
         try {
+            if (!navigator.locks?.request) { fail('当前浏览器不支持店铺运行锁，请用 Chrome 打开'); return; }
+            await navigator.locks.request('temu-listing-run:' + mallId, {ifAvailable:true}, async lock => {
+            if (!lock) { fail('本店另一个标签页正在运行，本次没有开始'); return; }
             // ---------- 价格倍数 ----------
             try {
                 const priceCfg = readJSON(lsKey(mallId, "config:阶梯核价设置"), {});
@@ -2519,6 +2559,9 @@ async function captureTemplate(productId, name) {
                 huohao: r[1], huohaoNew: r[4] || r[1], title: r[2],
                 folder: (getExcelContenData.folderMap || {})[r[1]] || ''
             }));
+            if (new Set(items.map(i => String(i.huohaoNew).trim())).size !== items.length || new Set(items.map(i => String(i.huohao).trim())).size !== items.length) {
+                fail('表格有重复的货号或商品行，本批未开始'); return await finish();
+            }
             let rows = await registerRows(db, mallId, batchKey, items);
 
             const refresh = async () => {
@@ -2612,65 +2655,37 @@ async function captureTemplate(productId, name) {
                     row = Object.assign({}, row, { state: ROW_STATE.images, updatedAt: Date.now() });
                     await putRow(db, row);
 
-                    // 只传用得到的序号（轮播/详情/素材/SKU 主图的最大序号）
-                    let totalImageCount = maxImageSeq;
-
-                    let fileInfo = [];
-                    for (let j = 0; j < totalImageCount; j++) {
-                        const materialName = huohao + "-" + (j + 1).toString().padStart(2, '0');
-                        fileInfo.push({ materialName, filename: materialName + ".jpg" });
-                    }
+                    const sequences = [...new Set([...carouselSeq, ...detailSeq, materialSeq[0], ...skuImageIndexArr.map(Number)])].sort((a,b) => a-b);
+                    let images;
                     try {
-                        fileInfo = await computeFileInfo(rundata, huohao, fileInfo, inputImageWidthValue, inputImageHeightValue, imageMode);
-                    } catch (e) {
-                        row = buildFailed(row, friendlyReason(e.message));
-                        await putRow(db, row); await refresh(); continue;
-                    }
-
-                    const images = [];
-                    let imgErr = '';
-                    for (let j = 0; j < totalImageCount; j++) {
-                        if (rundata.stopRequested) { imgErr = '__STOP__'; break; }
-                        const fi = fileInfo[j];
-                        const seq = j + 1;
-                        say("处理 " + huohaoNew + "：第 " + seq + "/" + totalImageCount + " 张图");
-                        if (ui.setStep) ui.setStep('images', { seq: seq, total: totalImageCount });
-                        try {
-                            // 平台按 MD5 查重：已存在的图直接拿地址，不重传字节
-                            const createData = await postTemu("https://agentseller.temu.com/phoenix-mms/material/create", {
-                                folderId: 0,
-                                createDetailList: [{ materialType: 1, materialMd5: fi.md5, materialName: fi.materialName }]
+                        if (ui.setStep) ui.setStep('images', {seq:0, total:sequences.length});
+                        images = await collectListingImages(sequences, async seq => {
+                            const materialName = huohao + '-' + String(seq).padStart(2,'0');
+                            const [fi] = await computeFileInfo(rundata, huohao, [{seq,materialName,filename:materialName+'.jpg'}], inputImageWidthValue,inputImageHeightValue,imageMode);
+                            const created = await postTemu('https://agentseller.temu.com/phoenix-mms/material/create', {
+                                folderId:0,createDetailList:[{materialType:1,materialMd5:fi.md5,materialName}]
                             });
-                            if (!createData || !createData.success) { imgErr = "第 " + seq + " 张图校验失败：" + ((createData && createData.errorMsg) || "接口没返回结果"); break; }
-                            const detail = createData.result.responseDetailList[0];
-                            let url = "";
-                            if (detail.alreadyExists) {
-                                url = detail.imgUrl;
-                            } else {
-                                const sig = await postTemu("https://agentseller.temu.com/general_auth/get_signature?sdk_version=js-0.0.40&tag_name=product-material-tag&scene_id=agent-seller",
-                                    { bucket_tag: "product-material-tag" });
-                                if (!sig || !sig.signature) { imgErr = "第 " + seq + " 张图拿上传许可失败"; break; }
-                                fi.signature = sig.signature;
-                                fi.materialid = detail.id;
-                                url = await storeImage(mallId, fi);
+                            const detail = created?.result?.responseDetailList?.[0];
+                            if (!created?.success || !detail) throw new Error(created?.errorMsg || '图片校验失败');
+                            let url = detail.imgUrl;
+                            if (!detail.alreadyExists) {
+                                const sig = await postTemu('https://agentseller.temu.com/general_auth/get_signature?sdk_version=js-0.0.40&tag_name=product-material-tag&scene_id=agent-seller', {bucket_tag:'product-material-tag'});
+                                if (!sig?.signature) throw new Error(sig?.errorMsg || '获取上传许可失败');
+                                fi.signature=sig.signature; fi.materialid=detail.id;
+                                url=await storeImage(mallId,fi);
                             }
-                            if (!url) { imgErr = "第 " + seq + " 张图上传后没拿到地址"; break; }
-                            images.push({ seq, md5: fi.md5, url });
-                            // 逐图落盘：中断后能看出传到第几张
-                            row = Object.assign({}, row, { images, updatedAt: Date.now() });
-                            await putRow(db, row);
-                        } catch (e) {
-                            imgErr = "第 " + seq + " 张图出错：" + friendlyReason(e.message);
-                            break;
-                        }
+                            return {seq,md5:fi.md5,url};
+                        }, async receipts => {
+                            row = {...row,images:receipts,updatedAt:Date.now()};
+                            await putRow(db,row);
+                            if (ui.setStep) ui.setStep('images',{seq:receipts.length,total:sequences.length});
+                        }, () => rundata.stopRequested);
+                    } catch (e) {
+                        row=buildFailed(row,friendlyReason(e.message)); await putRow(db,row); await refresh();
+                        if (/429|请求过于频繁|请求频繁|too many requests/i.test(e.message)) { say('平台限流，已停下，可稍后继续'); return await finish(); }
+                        continue;
                     }
-                    if (imgErr === '__STOP__') { say("已停止。点「继续」会从这一张图接着传"); break; }
-                    if (imgErr) {
-                        row = buildFailed(row, imgErr);
-                        await putRow(db, row); await refresh(); continue;
-                    }
-
-                    const allImageArr = images.map(x => x.url);
+                    if (!images || rundata.stopRequested) { say('已停止，未提交当前商品'); break; }
 
                     // ---------- 草稿：能复用就复用 ----------
                     if (ui.setStep) ui.setStep('draft');
@@ -2699,8 +2714,8 @@ async function captureTemplate(productId, name) {
                     if (/[A-Za-z]/.test(productName) && !/\p{Script=Han}/u.test(productName)) {
                         body.productI18nReqs = [{language: 'en', productName}];
                     }
-                    // 图片放置规则完全按面板的序号：allImageArr 下标 = 序号 - 1
-                    const urlOfSeq = (n) => allImageArr[Number(n) - 1] || '';
+                    // 显式按文件序号取回执，网络返回顺序不影响位置。
+                    const urlOfSeq = n => { const hit=images.get(Number(n)); if (!hit?.url) throw new Error('缺少第 '+n+' 张图片'); return hit.url; };
                     body.carouselImageUrls = carouselSeq.map(urlOfSeq).filter(Boolean);
                     body.productSkcReqs[0].previewImgUrls = body.carouselImageUrls;
                     body.materialImgUrl = urlOfSeq(materialSeq[0] || 1);
@@ -2716,6 +2731,7 @@ async function captureTemplate(productId, name) {
                         body.productSkcReqs[0].productSkuReqs[i3].supplierPrice = Math.round(Number(skuPriceArr[i3]) * 100 * PriceMultiple);
                     }
 
+                    if (rundata.stopRequested) { say('已停止，未提交当前商品'); break; }
                     // ---------- 写前意图：先落盘，再发请求 ----------
                     row = buildIntent(row, action, draftId);
                     await putRow(db, row);
@@ -2767,7 +2783,10 @@ async function captureTemplate(productId, name) {
                     await refresh();
                 } catch (error) {
                     console.error('Error:', error);
-                    row = buildFailed(row, friendlyReason(error && error.message));
+                    // 写前意图一旦落盘，提交后的本地异常也不能把商品改成可自动重发。
+                    if ([ROW_STATE.submitting, ROW_STATE.uncertain, ROW_STATE.done].includes(row.state)) {
+                        if (row.state === ROW_STATE.submitting) row = recoverState(row);
+                    } else row = buildFailed(row, friendlyReason(error && error.message));
                     try { await putRow(db, row); } catch (e2) { console.log(e2); }
                     await refresh();
                 }
@@ -2786,11 +2805,11 @@ async function captureTemplate(productId, name) {
             if (ui.setFinished) ui.setFinished(s, rows);
             await finishAutoUploadTask(rundata.autoUploadTaskTableid, totalCount, s.done);
             await finish();
+            });
         } catch (e) {
             console.error(e);
             fail("出错了：" + (e && e.message ? e.message : e));
-            await finish();
-        }
+        } finally { if (rundata.isUploading) await finish(); }
     }
 
     // 人工核对后：把待核对的款标成已完成（只改本地记录，不重发请求）
