@@ -1,12 +1,12 @@
 // ==UserScript==
-// @name         商品上架全托版自改版 v1.7.5
+// @name         商品上架全托版自改版 v1.7.6
 // @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
 // @description  上架商品（全托管）；断点续传、可续跑失败项；表格/图片/模板在浏览器内处理，不依赖杨总下载器
 // @author       TonyTonyYang（改造：去除下载器依赖 + 续传）
 // @match        https://agentseller.temu.com/goods/list*
 // @match        https://agentseller.temu.com/goods/edit*
 // @grant        none
-// @version      1.7.5
+// @version      1.7.6
 // @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // ==/UserScript==
@@ -114,7 +114,7 @@ function decideRun(row, action) {
 function reusableDraftId(row) {
     if (!row) return '';
     const s = recoverState(row).state;
-    if (s === ROW_STATE.draft || s === ROW_STATE.failed) return row.draftId ? String(row.draftId) : '';
+    if (s === ROW_STATE.draft || s === ROW_STATE.failed || s === ROW_STATE.images) return row.draftId ? String(row.draftId) : '';
     return '';
 }
 
@@ -337,7 +337,7 @@ function buildConfirmed(row, note) {
 }
 
     // 由 build.py 注入，与脚本头 @version 保持一致。
-    const SCRIPT_VERSION = '1.7.5';
+    const SCRIPT_VERSION = '1.7.6';
     // ===== 图片规则 / SKU 配置：统一给界面与执行前校验使用 =====
     function listingSkus(productModel) {
         const skcs = productModel && productModel.model && productModel.model.productSkcReqs;
@@ -1712,9 +1712,57 @@ function countTemplateImages(queryResult) {
     return { carousel, detail };
 }
 
+// 查询与提交的字段名来自商品编辑页的两套模型。数值已经是接口单位。
+function listingFields(source, keys) {
+    if (!source) return undefined;
+    const entries = keys.filter(key => source[key] != null).map(key => [key, source[key]]);
+    return entries.length ? Object.fromEntries(entries) : undefined;
+}
+
+function listingWarehouse(warehouse) {
+    if (!warehouse) return undefined;
+    return {
+        productSkuVolumeReq: listingFields(warehouse.productSkuVolume, ['len','width','height','inputLen','inputWidth','inputHeight','inputUnit']),
+        productSkuWeightReq: listingFields(warehouse.productSkuWeight, ['value','inputValue','inputUnit']),
+        productSkuNetWeightReq: listingFields(warehouse.productSkuNetWeight, ['value','inputValue','inputUnit']),
+        productSkuSensitiveAttrReq: listingFields(warehouse.productSkuSensitiveAttr, ['isSensitive','sensitiveList']),
+        productSkuSensitiveLimitReq: listingFields(warehouse.productSkuSensitiveLimit, ['maxLiquidCapacityHp','maxKnifeLengthHp','knifeTipAngle','maxBatteryCapacityHp'])
+    };
+}
+
+function listingMultiPack(pack) {
+    if (!pack) return undefined;
+    return {
+        ...listingFields(pack, ['skuClassification','numberOfPieces','pieceUnitCode','numberOfPiecesNew','pieceNewUnitCode','mixedType','individuallyPacked','totalNetContent']),
+        productSkuNetContentReq: listingFields(pack.productSkuNetContent, ['netContentNumber','netContentUnitCode'])
+    };
+}
+
+function listingProductFields(source) {
+    const warehouse = source.productWhExtAttr;
+    const propertyKeys = ['templatePid','pid','refPid','propName','vid','propValue','valueUnit','valueExtendInfo','numberInputValue'];
+    const specKeys = propertyKeys.concat(['parentSpecId','specId','valueGroupId','valueGroupName']);
+    return {
+        productPropertyReqs: source.productPropertyList?.map(item => listingFields(item, propertyKeys)),
+        productSpecPropertyReqs: source.productSpecPropertyVOS?.map(item => listingFields(item, specKeys)),
+        productWhExtAttrReq: warehouse && {
+            ...listingFields(warehouse, ['outerGoodsUrl']),
+            productOrigin: listingFields(warehouse.productOrigin, ['countryShortName','region2Id'])
+        },
+        productOuterPackageReq: listingFields(warehouse?.productOuterPackage, ['packageShape','packageType']),
+        productOuterPackageImageReqs: source.outerPackageImages?.map(item => {
+            if (!item?.imageUrl) throw new Error('模板外包装图片缺少原图地址');
+            return {imageUrl:item.imageUrl};
+        }),
+        materialMultiLanguages: source.productLocalExtAttr?.materialMultiLanguages
+    };
+}
+
 function buildTemplateModel(queryResult) {
     if (!queryResult || typeof queryResult !== 'object') throw new Error('编辑页数据为空');
     const model = stripIds(queryResult);
+    Object.assign(model, listingProductFields(queryResult));
+    for (const key of ['productPropertyList', 'productSpecPropertyVOS', 'productWhExtAttr']) delete model[key];
     const defaultImages = countTemplateImages(queryResult);
 
     // 类目：categories.catN.catId -> catNId
@@ -1750,10 +1798,11 @@ function buildTemplateModel(queryResult) {
             thumbUrl: '',
             supplierPrice: 0,
             productSkuSpecReqs: stripIds(sku.productSkuSpecList || []),
-            productSkuWhExtAttr: sku.productSkuWhExtAttr || {},
-            productSkuSaleExtAttr: sku.productSkuSaleExtAttr || {},
-            productSkuNonAuditExtAttr: sku.productSkuNonAuditExtAttr || {},
-            productSkuMultiPack: sku.productSkuMultiPack || null,
+            productSkuWhExtAttrReq: listingWarehouse(sku.productSkuWhExtAttr),
+            productSkuSuggestedPriceReq: listingFields(sku.productSkuSuggestedPrice, ['suggestedPrice','specialSuggestedPrice','suggestedPriceCurrencyType']),
+            productSkuUsSuggestedPriceReq: listingFields(sku.productSkuUsSuggestedPrice, ['suggestedPrice','specialSuggestedPrice','suggestedPriceCurrencyType']),
+            productSkuAccessoriesReq: sku.productSkuAccessories && {productSkuAccessories: sku.productSkuAccessories.productSkuAccessories?.map(item => listingFields(item, ['vid','num','unitCode']))},
+            productSkuMultiPackReq: listingMultiPack(sku.productSkuMultiPack),
             currencyType: sku.currencyType
         }))
     }];
@@ -1790,6 +1839,56 @@ function buildListingSubmitModel(savedModel) {
         delete sku.productSkuSpecList;
     });
     return model;
+}
+
+// 平台可能补默认值、调整属性或 SKU 顺序；核对发送过的有效值，并保留重复的成分行。
+function listingValuesMatch(expected, actual) {
+    if (expected == null || expected === '') return true;
+    if (Array.isArray(expected)) {
+        if (!expected.length) return true;
+        if (!Array.isArray(actual)) return false;
+        const remaining = actual.slice();
+        return expected.every(value => {
+            const index = remaining.findIndex(item => listingValuesMatch(value, item));
+            if (index < 0) return false;
+            remaining.splice(index, 1);
+            return true;
+        });
+    }
+    if (typeof expected === 'object') {
+        return Object.entries(expected).every(([key, value]) => listingValuesMatch(value, actual?.[key]));
+    }
+    if (typeof expected === 'number') return actual != null && actual !== '' && Number(actual) === expected;
+    return actual != null && String(actual) === String(expected);
+}
+
+function listingDraftDifferences(body, draft) {
+    const missing = [];
+    const check = (label, expected, actual) => {
+        if (!listingValuesMatch(expected, actual)) missing.push(label);
+    };
+    const read = listingProductFields(draft);
+    check('商品属性', body.productPropertyReqs, read.productPropertyReqs);
+    check('规格属性', body.productSpecPropertyReqs, read.productSpecPropertyReqs);
+    check('产地', body.productWhExtAttrReq, read.productWhExtAttrReq);
+    check('外包装', body.productOuterPackageReq, read.productOuterPackageReq);
+    check('包装图片', body.productOuterPackageImageReqs, read.productOuterPackageImageReqs);
+    check('商品名称', body.productName, draft.productName);
+    check('英文名称', body.productI18nReqs, draft.productI18nList);
+    const expected = body.productSkcReqs[0], actual = draft.productSkcList?.[0];
+    check('货号', expected.extCode, actual?.extCode);
+    const rows = (actual?.productSkuList || []).slice();
+    if (rows.length !== expected.productSkuReqs.length) missing.push('SKU 数量');
+    expected.productSkuReqs.forEach((sku, i) => {
+        const prefix = `SKU ${i + 1} `;
+        const index = rows.findIndex(row => listingValuesMatch(sku.productSkuSpecReqs, row.productSkuSpecList));
+        if (index < 0) { missing.push(prefix + '规格'); return; }
+        const [row] = rows.splice(index, 1);
+        check(prefix + '价格', sku.supplierPrice, row.supplierPrice);
+        check(prefix + '体积、重量或敏感属性', sku.productSkuWhExtAttrReq, listingWarehouse(row.productSkuWhExtAttr));
+        check(prefix + '分类或件数', sku.productSkuMultiPackReq, listingMultiPack(row.productSkuMultiPack));
+    });
+    return missing;
 }
 
 
@@ -1921,6 +2020,8 @@ async function captureTemplate(productId, name) {
     });
     const productModel = {
         modelId: 'm' + Date.now().toString(36),
+        templateFormat: 2,
+        sourceProductId: String(productId),
         text: name || ('模板-' + productId),
         value: name || ('模板-' + productId),
         title: '',
@@ -2323,7 +2424,11 @@ async function captureTemplate(productId, name) {
                 inputSKUIndex: rundata.inputSKUIndex.value, inputSKUPrice: rundata.inputSKUPrice.value
             })));
             if (settingsErrors.length) { fail(settingsErrors.join("\n")); return await finish(); }
-            // 请求前确认真实规格齐全；旧模板字段只在副本里转换。
+            if (rundata.productModel.templateFormat !== 2) {
+                fail('这个旧模板没有记录外包装图等原始数据。请打开原商品编辑页，点「存为模板」，再选择新模板。');
+                return await finish();
+            }
+            // 在上传前验证模板。
             try { buildListingSubmitModel(rundata.productModel.model); }
             catch (e) { fail(e.message); return await finish(); }
 
@@ -2342,7 +2447,8 @@ async function captureTemplate(productId, name) {
             const catId = getCatIdFromModel(rundata.productModel.model);
             if (catId < 1) { fail("模板里的分类信息不完整，重新存一次模板"); return await finish(); }
 
-            // ---------- 尺码模板 ----------
+            let listingSizeOverride;
+            // 只有真的新建过尺码表才替换；原商品已有的模板 ID 保持原值。
             if (rundata.productModel.model.sizeTemplateIds && rundata.productModel.model.sizeTemplateIds.length > 0) {
                 let getConfigData = readJSON(lsKey(mallId, "config:尺码设置"), {});
                 let sizespec = getConfigData["sizespec" + rundata.productModel.modelId];
@@ -2368,8 +2474,7 @@ async function captureTemplate(productId, name) {
                     getConfigData["sizespec" + rundata.productModel.modelId] = sizespec;
                     await saveConfig(mallId, "尺码设置", getConfigData);
                 }
-                rundata.productModel.model.sizeTemplateIds[0] = sizespec;
-                rundata.productModel.model.showSizeTemplateIds[0] = sizespec;
+                if (sizespec) listingSizeOverride = sizespec;
             }
 
             let inputImageWidthValue = Number(rundata.productModel.inputImageWidth) || 1200;
@@ -2456,7 +2561,8 @@ async function captureTemplate(productId, name) {
 
                 const huohao = row.huohao;
                 const huohaoNew = row.huohaoNew || huohao;
-                const decide = decideRun(row, action);
+                // 开始传图后状态会改成 images，先保留可复用的草稿号。
+                const previousDraftId = reusableDraftId(row) || (row.state === ROW_STATE.done && row.action === 'save' ? row.draftId : '');
 
                 if (ui.setCurrent) ui.setCurrent(huohaoNew, handled, todo.length);
                 say((opts.onlyRetry ? "重跑 " : "处理 ") + handled + "/" + todo.length + "：" + huohaoNew);
@@ -2568,7 +2674,7 @@ async function captureTemplate(productId, name) {
 
                     // ---------- 草稿：能复用就复用 ----------
                     if (ui.setStep) ui.setStep('draft');
-                    let draftId = reusableDraftId(row);
+                    let draftId = previousDraftId;
                     if (!draftId) {
                         const addData = await postTemu("https://agentseller.temu.com/visage-agent-seller/product/draft/add", { catId });
                         if (!addData || !addData.success) {
@@ -2583,8 +2689,16 @@ async function captureTemplate(productId, name) {
                     // ---------- 组装提交体（与原脚本一致）----------
                     // 每款独立复制，避免运行时的标题/图片/货号污染保存的模板。
                     const body = buildListingSubmitModel(rundata.productModel.model);
+                    if (listingSizeOverride) {
+                        body.sizeTemplateIds[0] = listingSizeOverride;
+                        body.showSizeTemplateIds = [listingSizeOverride, ...(body.showSizeTemplateIds || []).slice(1)];
+                    }
                     body.productDraftId = draftId;
                     body.productName = productName;
+                    // 表格只有一个标题字段。英文标题使用本款内容，中文标题不冒充译文。
+                    if (/[A-Za-z]/.test(productName) && !/\p{Script=Han}/u.test(productName)) {
+                        body.productI18nReqs = [{language: 'en', productName}];
+                    }
                     // 图片放置规则完全按面板的序号：allImageArr 下标 = 序号 - 1
                     const urlOfSeq = (n) => allImageArr[Number(n) - 1] || '';
                     body.carouselImageUrls = carouselSeq.map(urlOfSeq).filter(Boolean);
@@ -2611,6 +2725,7 @@ async function captureTemplate(productId, name) {
                     let addData;
                     try {
                         addData = await postTemu(finalSubmitURL, body, false);
+                        if (typeof addData?.success !== 'boolean') throw new Error('回执缺少结果标志');
                     } catch (e) {
                         // 请求发出去了但没拿到回执：不能当失败重发，标待核对
                         row = Object.assign({}, row, {
@@ -2622,6 +2737,18 @@ async function captureTemplate(productId, name) {
                     }
 
                     if (addData && addData.success) {
+                        if (action === 'save') {
+                            try {
+                                const saved = await postTemu('https://agentseller.temu.com/visage-agent-seller/product/draft/query', {productDraftId: draftId});
+                                if (!saved?.success || !saved.result) throw new Error(saved?.errorMsg || '未能读取已保存的草稿');
+                                const missing = listingDraftDifferences(body, saved.result);
+                                if (missing.length) throw new Error('与提交值不一致：' + missing.join('、'));
+                            } catch (error) {
+                                row = Object.assign({}, row, {state: ROW_STATE.uncertain, updatedAt: Date.now(),
+                                    reason: '草稿已保存，核对未通过：' + error.message});
+                                await putRow(db, row); await refresh(); continue;
+                            }
+                        }
                         row = buildDone(row, action, action === "submit" ? "上架成功" : "草稿已保存");
                         await putRow(db, row);
                         if (action === "submit") console.log(getNowStr() + " 上架成功：", huohaoNew);

@@ -32,3 +32,21 @@ test('正确的提交字段优先，不被旧查询字段覆盖', () => {
 test('主销售规格缺失或格式错误时提前拒绝', () => { for(const v of [undefined,null,[],'invalid']) {const model=legacyFixture();model.productSkcReqs[0].mainProductSkuSpecReqs=v;delete model.productSkcReqs[0].productSkcSpecList;assert.throws(()=>ctx.buildListingSubmitModel(model),/主销售规格/);} });
 test('SKU 规格缺失或格式错误时提前拒绝', () => { for(const sku of [{},{productSkuSpecList:[]},{productSkuSpecReqs:[]},{productSkuSpecList:'invalid'}]) assert.throws(()=>ctx.buildListingSubmitModel({cat1Id:1001,productSkcReqs:[{mainProductSkuSpecReqs:mainSpecs,productSkuReqs:[sku]}]}),/第 1 个规格/); });
 test('没有主规格的单 SKU 产品能使用零 ID 默认值与有效尺码提交', () => {const query=queryFixture();query.productSkcList[0].productSkuList.length=1;const body=ctx.buildListingSubmitModel(ctx.buildTemplateModel(query).model);assert.deepEqual(plain(body.productSkcReqs[0].mainProductSkuSpecReqs),mainSpecs);assert.deepEqual(plain(body.productSkcReqs[0].productSkuReqs[0].productSkuSpecReqs),skuSpecs);});
+
+// 脱敏的靠垫字段形状；回读只含查询字段，与真实服务一样不回显发送的请求体。
+test('模板原始属性、包装和每行 SKU 按平台字段提交，回读缺项不能算成功', () => {
+ const q=queryFixture();
+ const props=Array.from({length:19},(_,i)=>({pid:i+1,templatePid:i+2,refPid:i+3,vid:i,propValue:i<16?'示例':'涤纶',numberInputValue:i<16?'':'100.00'}));
+ q.productPropertyList=props; q.productSpecPropertyVOS=[{parentSpecId:3001,specId:31973125}];
+ q.productWhExtAttr={productOrigin:{countryShortName:'CN',region2Id:43000000000004},productOuterPackage:{packageShape:1,packageType:2}};
+ q.outerPackageImages=[{imageUrl:'pack.png',signedImageUrl:'temporary'}]; q.carouselImageUrls=['original.png']; q.productI18nList=[{language:'en',productName:'Old name'}];
+ const skus=q.productSkcList[0].productSkuList;
+ skus.forEach((s,i)=>{s.productSkuWhExtAttr={productSkuVolume:{len:360+i,width:190,height:30,inputLen:36+i,inputUnit:1},productSkuWeight:{value:260000+i},productSkuNetWeight:{value:240000+i},productSkuSensitiveAttr:{isSensitive:0,sensitiveList:[]},productSkuBarCodeList:[{code:'only-original'}]};s.productSkuMultiPack={skuClassification:1,numberOfPieces:i+1,pieceUnitCode:1,numberOfPiecesNew:i+1,pieceNewUnitCode:1};});
+ const body=plain(ctx.buildListingSubmitModel(ctx.buildTemplateModel(q).model));
+ assert.deepEqual(body.productPropertyReqs,props); assert.deepEqual(body.productWhExtAttrReq.productOrigin,q.productWhExtAttr.productOrigin);assert.deepEqual(body.productOuterPackageReq,q.productWhExtAttr.productOuterPackage);assert.deepEqual(body.productOuterPackageImageReqs,[{imageUrl:'pack.png'}]);
+ assert.deepEqual(body.productSpecPropertyReqs,q.productSpecPropertyVOS);assert.doesNotMatch(JSON.stringify(body),/only-original|original\.png|Old name|temporary/);
+ body.productSkcReqs[0].productSkuReqs.forEach((s,i)=>{const w=s.productSkuWhExtAttrReq;assert.deepEqual(w.productSkuVolumeReq,skus[i].productSkuWhExtAttr.productSkuVolume);assert.equal(w.productSkuWeightReq.value,260000+i);assert.equal(w.productSkuNetWeightReq.value,240000+i);assert.equal(w.productSkuSensitiveAttrReq.isSensitive,0);assert.deepEqual(s.productSkuMultiPackReq,skus[i].productSkuMultiPack);s.supplierPrice=skus[i].supplierPrice;});
+ const read=structuredClone(q);read.productPropertyList.reverse();read.productSkcList[0].productSkuList.reverse();assert.deepEqual(plain(ctx.listingDraftDifferences(body,read)),[]);
+ read.productPropertyList=[];read.productWhExtAttr.productOrigin=null;read.productSkcList[0].productSkuList[0].productSkuWhExtAttr=null;
+ assert.deepEqual(plain(ctx.listingDraftDifferences(body,read)),['商品属性','产地','SKU 2 体积、重量或敏感属性']);
+});
