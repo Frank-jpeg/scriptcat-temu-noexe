@@ -1,12 +1,12 @@
 // ==UserScript==
-// @name         商品上架全托版自改版 v1.7.3
+// @name         商品上架全托版自改版 v1.7.4
 // @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
 // @description  上架商品（全托管）；断点续传、可续跑失败项；表格/图片/模板在浏览器内处理，不依赖杨总下载器
 // @author       TonyTonyYang（改造：去除下载器依赖 + 续传）
 // @match        https://agentseller.temu.com/goods/list*
 // @match        https://agentseller.temu.com/goods/edit*
 // @grant        none
-// @version      1.7.3
+// @version      1.7.4
 // @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // ==/UserScript==
@@ -1621,7 +1621,8 @@ async function computeFileInfo(files, fileInfo, width, height) {
     return out;
 }
 
-// 上传单张：TEMU 官方前端协议，字段 image + url_width_height + upload_sign，返回 body.url
+// 上传单张：字段 image + url_width_height + upload_sign，响应 JSON 顶层 url。
+// 官方 SDK 使用 SuperAgent，response.body 已是解析后的 JSON；fetch.json() 不再包一层 body。
 async function storeImage(mallId, item) {
     const fd = new FormData();
     fd.append('url_width_height', 'true');
@@ -1632,9 +1633,25 @@ async function storeImage(mallId, item) {
         headers: { 'mallid': mallId },
         body: fd
     });
-    const data = await res.json();
-    const url = data && data.body && data.body.url;
-    if (!url) throw new Error('图片上传失败：' + (data && (data.error_msg || data.errorMsg) || '无返回地址'));
+    let data;
+    try {
+        data = await res.json();
+    } catch (e) {
+        throw new Error('图片上传失败：平台返回格式异常（HTTP ' + res.status + '）');
+    }
+    const url = data && typeof data.url === 'string' ? data.url.trim() : '';
+    let validUrl = false;
+    try {
+        const parsed = new URL(url);
+        validUrl = parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    } catch (e) { /* 缺失或无效的地址不能作为上传回执 */ }
+    if (!res.ok || (data && data.success === false) || !validUrl) {
+        const message = data && (data.error_msg || data.errorMsg);
+        const code = data && (data.error_code != null ? data.error_code : data.errorCode);
+        const codeText = typeof code === 'number' || typeof code === 'string' ? '，错误码 ' + String(code).slice(0, 80) : '';
+        throw new Error('图片上传失败：' + (typeof message === 'string' && message ? message : '平台未返回有效图片地址') +
+            '（HTTP ' + res.status + codeText + '）');
+    }
     return url;
 }
 
@@ -1943,7 +1960,7 @@ async function captureTemplate(productId, name) {
 //                 "uniqueId": "eyJ1IjoiSHEyVS9EOTh2S0pwbzVqM2ZkSFd6QT09IiwidiI6MX0="
 //             }
 //     ]
-    
+
     let productModelListData;
     let rundataArr = [];
     let intervalId;//定时器句柄
