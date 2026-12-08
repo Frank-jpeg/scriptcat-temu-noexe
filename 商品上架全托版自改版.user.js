@@ -1,12 +1,12 @@
 // ==UserScript==
-// @name         商品上架全托版自改版 v1.6.0
+// @name         商品上架全托版自改版 v1.7.0
 // @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
 // @description  上架商品（全托管）；断点续传、可续跑失败项；表格/图片/模板在浏览器内处理，不依赖杨总下载器
 // @author       TonyTonyYang（改造：去除下载器依赖 + 续传）
 // @match        https://agentseller.temu.com/goods/list*
 // @match        https://agentseller.temu.com/goods/edit*
 // @grant        none
-// @version      1.6.0
+// @version      1.7.0
 // @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // ==/UserScript==
@@ -452,6 +452,7 @@ function buildConfirmed(row, note) {
 
         const box = rundata.container;
         box.id = 'temuListingWizard';
+        box.__rundata = rundata;
         box.style.cssText = 'z-index:99999;position:fixed;top:70px;right:16px;width:430px;max-height:82vh;overflow-y:auto;' +
             'background:' + C.bg + ';border-radius:16px;padding:14px;box-shadow:0 8px 30px rgba(0,0,0,.18);' +
             'font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;font-size:13px;color:' + C.text + ';';
@@ -580,32 +581,143 @@ function buildConfirmed(row, note) {
         // ---------- 第 1 步 ----------
         const step1 = card('① 选一个商品模板', '同一品类的款共用一个模板；换品类就换一个。要加新模板：打开一个已上架商品的编辑页，点右上角「存为模板」');
         step1.appendChild(rundata.divModel);
-        const btnDelModel = el('button', 'border:none;background:transparent;color:' + C.red + ';font-size:12px;cursor:pointer;padding:4px 0;display:none;', '删除这个模板');
-        btnDelModel.onclick = async () => {
-            const id = rundata.selectedModel.value;
-            if (!id) return;
-            const opt = rundata.selectedModel.selectedOptions[0];
-            const name = opt ? opt.textContent : id;
-            if (!confirm('确定删除模板「' + name + '」吗？\n\n删了就找不回来了。正在用它的批次会停住。')) return;
-            try {
-                await productModelDel(mallId, id);
-                await loadProductModel();
-                rundata.selectedModel.innerHTML = '';
-                rundata.selectedModel.appendChild(new Option('--请选择商品模板--', ''));
-                ((productModelListData && productModelListData.productModelList) || []).forEach(item => {
-                    rundata.selectedModel.appendChild(new Option(item.text, item.modelId));
-                });
-                rundata.selectedModel.dispatchEvent(new Event('change', { bubbles: true }));
-                btnDelModel.style.display = 'none';
-            } catch (e) {
-                alert('删除失败：' + (e && e.message ? e.message : e));
-            }
+
+        // ---- 模板管理：本店模板列表 / 重命名 / 删除 / 查看已存规则 ----
+        const tplTools = el('div', 'display:flex;align-items:center;gap:8px;margin-top:8px;');
+        const btnManage = el('button', 'border:none;background:' + C.bg + ';color:' + C.blue + ';border-radius:8px;padding:7px 10px;cursor:pointer;font:inherit;font-size:12px;font-weight:600;', '管理模板');
+        const tplCount = el('div', 'font-size:11px;color:' + C.sub + ';', '');
+        tplTools.appendChild(btnManage);
+        tplTools.appendChild(tplCount);
+        step1.appendChild(tplTools);
+        const tplPanel = el('div', 'display:none;margin-top:8px;padding-top:8px;border-top:1px solid ' + C.line + ';');
+        tplPanel.className = 'wz-tpl-panel';
+        step1.appendChild(tplPanel);
+
+        const pad2 = n => String(n).padStart(2, '0');
+        const fmtTime = ts => {
+            const n = Number(ts);
+            if (!n) return '';
+            const d = new Date(n);
+            if (isNaN(d.getTime())) return '';
+            return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
         };
-        step1.appendChild(btnDelModel);
-        // 选中了模板才显示删除入口
+
+        const renderTplPanel = () => {
+            const list = (productModelListData && productModelListData.productModelList) || [];
+            tplCount.textContent = list.length ? '本店 ' + list.length + ' 个模板' : '本店还没有模板';
+            btnManage.textContent = list.length ? '管理模板（' + list.length + '）' : '管理模板';
+            tplPanel.replaceChildren();
+            // 下拉里缺的模板补上，避免「用这个」切不过去
+            list.forEach(item => {
+                if (!rundata.selectedModel.querySelector('option[value="' + item.modelId + '"]'))
+                    rundata.selectedModel.appendChild(new Option(item.text || item.value || item.modelId, String(item.modelId)));
+            });
+            if (!list.length) {
+                tplPanel.appendChild(el('div', 'font-size:12px;color:' + C.sub + ';padding:6px 0;line-height:1.7;',
+                    '还没有模板。打开一个已上架商品的编辑页，点右上角「存为模板」。单规格模板只能传单规格商品。'));
+                return;
+            }
+            const busy = !!rundata.isUploading;
+            list.slice().sort((a, b) => Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0)).forEach(p => {
+                const cur = String(p.modelId) === String(rundata.selectedModel.value);
+                const skus = listingSkus(p), s = listingSettingsFromModel(p);
+                const row = el('div', 'border:1px solid ' + (cur ? C.blue : C.line) + ';border-radius:10px;padding:9px;margin:8px 0;background:' + C.card + ';');
+                row.className = 'wz-tpl-row';
+                const head = el('div', 'display:flex;align-items:center;gap:6px;');
+                head.appendChild(el('div', 'flex:1;min-width:0;font-size:13px;font-weight:600;word-break:break-all;color:' + C.text + ';', p.text || p.value || p.modelId));
+                if (cur) head.appendChild(el('span', 'flex:0 0 auto;font-size:10px;color:#fff;background:' + C.blue + ';border-radius:4px;padding:1px 5px;', '当前'));
+                row.appendChild(head);
+                const when = fmtTime(p.updatedAt || p.createdAt);
+                row.appendChild(el('div', 'font-size:11px;color:' + C.sub + ';margin-top:3px;line-height:1.6;',
+                    (when || '时间未记录') + ' · ' + (skus.length ? skus.length + ' 个规格' : '无可用规格（多 SKC 模板不能用）')));
+                row.appendChild(el('div', 'font-size:11px;color:' + C.text + ';margin-top:2px;line-height:1.6;word-break:break-all;',
+                    '轮播 ' + (s.carousel || '未设') + '｜详情 ' + (s.detail || '未设') + '｜素材 ' + (s.material || '未设')));
+                const prices = s.skus.map(v => v.price).filter(Boolean);
+                row.appendChild(el('div', 'font-size:11px;color:' + C.sub + ';margin-top:2px;line-height:1.6;word-break:break-all;',
+                    prices.length ? '价格 ' + prices.slice(0, 4).map(v => '¥' + v).join(' / ') + (prices.length > 4 ? ' 等 ' + prices.length + ' 个' : '')
+                        : '价格未存，选这个模板要逐行填'));
+
+                const detailBox = el('div', 'display:none;margin-top:7px;padding:8px;background:' + C.bg + ';border-radius:8px;font-size:11px;line-height:1.7;color:' + C.text + ';word-break:break-all;');
+                detailBox.className = 'wz-tpl-detail';
+                row.appendChild(detailBox);
+
+                const acts = el('div', 'display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;');
+                const mk = (text, color, fn) => {
+                    const b = el('button', 'border:1px solid ' + C.line + ';background:' + C.card + ';color:' + (color || C.blue) + ';border-radius:7px;padding:5px 8px;cursor:pointer;font:inherit;font-size:11px;', text);
+                    b.type = 'button';
+                    if (busy) b.disabled = true; else b.addEventListener('click', fn);
+                    return b;
+                };
+                if (!cur) acts.appendChild(mk('用这个', C.blue, () => {
+                    rundata.selectedModel.value = String(p.modelId);
+                    rundata.selectedModel.dispatchEvent(new Event('change', { bubbles: true }));
+                    renderTplPanel();
+                }));
+                acts.appendChild(mk('查看已存规则', C.text, () => {
+                    const open = detailBox.style.display !== 'none';
+                    if (!open) {
+                        detailBox.replaceChildren();
+                        detailBox.appendChild(el('div', '', '轮播图：' + (s.carousel || '未设置')));
+                        detailBox.appendChild(el('div', '', '详情图：' + (s.detail || '未设置')));
+                        detailBox.appendChild(el('div', '', '素材图：' + (s.material ? '第 ' + pad2(s.material) + ' 张' : '未设置')));
+                        if (!skus.length) detailBox.appendChild(el('div', 'color:' + C.red + ';', '没有可用规格：只支持一个 SKC，多 SKC 模板不能用'));
+                        skus.forEach((_, i) => {
+                            const img = s.skus[i] && s.skus[i].image, price = s.skus[i] && s.skus[i].price;
+                            detailBox.appendChild(el('div', 'margin-top:3px;color:' + (img && price ? C.text : C.red) + ';',
+                                '· ' + listingSkuName(p, i) + ' → ' + (img ? '图 ' + pad2(img) : '图未设') + '，' + (price ? '¥' + price : '价未设')));
+                        });
+                    }
+                    detailBox.style.display = open ? 'none' : 'block';
+                }));
+                acts.appendChild(mk('重命名', C.blue, async () => {
+                    const old = p.text || p.value || p.modelId;
+                    const input = prompt('给模板改个名字（只改本地面板显示名，不动平台上的商品）', old);
+                    if (input == null) return;
+                    const name = input.trim();
+                    if (!name) { alert('名字不能空着'); return; }
+                    if (name === old) return;
+                    if (list.some(v => String(v.modelId) !== String(p.modelId) && String(v.text || v.value || '').trim() === name)) {
+                        alert('已经有一个叫「' + name + '」的模板了，换个名字'); return;
+                    }
+                    try {
+                        await productModelAdd(mallId, Object.assign({}, p, { text: name, value: name, updatedAt: Date.now() }));
+                        await loadProductModel();
+                        const opt = rundata.selectedModel.querySelector('option[value="' + p.modelId + '"]');
+                        if (opt) opt.textContent = name;
+                        if (cur && rundata.productModel && String(rundata.productModel.modelId) === String(p.modelId)) {
+                            rundata.productModel.text = name; rundata.productModel.value = name;
+                        }
+                        renderTplPanel();
+                    } catch (e) { alert('改名失败：' + (e && e.message ? e.message : e)); }
+                }));
+                acts.appendChild(mk('删除', C.red, async () => {
+                    if (!confirm('删除模板「' + (p.text || p.value || p.modelId) + '」？\n\n删了就找不回来。正在用它的批次会停住。')) return;
+                    try {
+                        await productModelDel(mallId, p.modelId);
+                        await loadProductModel();
+                        const opt = rundata.selectedModel.querySelector('option[value="' + p.modelId + '"]');
+                        if (opt) opt.remove();
+                        if (cur) {
+                            rundata.selectedModel.value = '';
+                            rundata.selectedModel.dispatchEvent(new Event('change', { bubbles: true }));
+                        }
+                        renderTplPanel();
+                    } catch (e) { alert('删除失败：' + (e && e.message ? e.message : e)); }
+                }));
+                row.appendChild(acts);
+                tplPanel.appendChild(row);
+            });
+        };
+        btnManage.onclick = () => {
+            const open = tplPanel.style.display !== 'none';
+            if (!open) renderTplPanel();
+            tplPanel.style.display = open ? 'none' : 'block';
+        };
+        rundata.refreshTemplatePanel = () => { if (tplPanel.style.display !== 'none') renderTplPanel(); };
         rundata.selectedModel.addEventListener('change', () => {
-            btnDelModel.style.display = rundata.selectedModel.value ? 'block' : 'none';
+            if (tplPanel.style.display !== 'none') renderTplPanel();
         });
+        tplCount.textContent = ((productModelListData && productModelListData.productModelList) || []).length + ' 个模板';
         body.appendChild(step1);
 
         // ---------- 第 2 步 ----------
@@ -945,7 +1057,7 @@ function buildConfirmed(row, note) {
             if (rundata.validateListingSettings().length) return;
             const p = rundata.productModel, id = p.modelId;
             const legacy = listingSettingsToLegacy(p, currentSettings());
-            const saved = Object.assign({}, JSON.parse(JSON.stringify(p)), legacy);
+            const saved = Object.assign({}, JSON.parse(JSON.stringify(p)), legacy, { updatedAt: Date.now() });
             saveSettings.disabled = true;
             try {
                 await productModelAdd(mallId, saved);
@@ -957,6 +1069,7 @@ function buildConfirmed(row, note) {
                     settingsStatus.style.color = C.green;
                     settingsStatus.textContent = '已记住在本店模板「' + (saved.text || id) + '」里，下次自动带出。没有上传或发布。';
                 }
+                if (rundata.refreshTemplatePanel) rundata.refreshTemplatePanel();
             } catch (e) {
                 settingsStatus.style.color = C.red; settingsStatus.textContent = '设置没存成：' + e.message;
             } finally { saveSettings.disabled = !skuRows.length; }
@@ -1728,6 +1841,8 @@ async function captureTemplate(productId, name) {
         inputSKUIndex: Array(skuCount).fill('').join(','),
         inputSKUPrice: defaultPrices.join(','),
         defaultPrices,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
         model
     };
     await productModelAdd(mallId, productModel);
