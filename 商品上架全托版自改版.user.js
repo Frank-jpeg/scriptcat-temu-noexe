@@ -6,7 +6,7 @@
 // @match        https://agentseller.temu.com/goods/list*
 // @match        https://agentseller.temu.com/goods/edit*
 // @grant        none
-// @version      1.2.0
+// @version      1.3.0
 // @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // ==/UserScript==
@@ -365,22 +365,118 @@ function buildConfirmed(row, note) {
             'background:' + C.bg + ';border-radius:16px;padding:14px;box-shadow:0 8px 30px rgba(0,0,0,.18);' +
             'font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;font-size:13px;color:' + C.text + ';';
 
-        // 标题栏
-        const head = el('div', 'display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;');
-        head.appendChild(el('div', 'font-size:16px;font-weight:700;', '批量上架 · ' + (mallName || '')));
-        const btnHide = el('button', 'border:none;background:transparent;color:' + C.blue + ';font-size:13px;cursor:pointer;padding:4px 6px;', '收起');
-        btnHide.onclick = () => {
-            const body = box.querySelector('.wz-body');
-            const hidden = body.style.display === 'none';
-            body.style.display = hidden ? 'block' : 'none';
-            btnHide.textContent = hidden ? '收起' : '展开';
-        };
+        // ---------- 标题栏：按住可拖动，右侧按钮收成抽屉 ----------
+        const head = el('div', 'display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;cursor:move;user-select:none;-webkit-user-select:none;');
+        head.className = 'wz-head';
+        const headLeft = el('div', 'display:flex;align-items:center;gap:6px;min-width:0;');
+        const grip = el('span', 'color:#c7c7cc;font-size:15px;line-height:1;', '⠿');
+        grip.className = 'wz-grip';
+        const titleEl = el('div', 'font-size:16px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;', '批量上架 · ' + (mallName || ''));
+        titleEl.className = 'wz-title';
+        headLeft.appendChild(grip);
+        headLeft.appendChild(titleEl);
+        head.appendChild(headLeft);
+        const btnHide = el('button', 'border:none;background:' + C.bg + ';color:' + C.blue + ';font-size:13px;cursor:pointer;padding:5px 10px;border-radius:8px;flex:0 0 auto;', '收起');
+        btnHide.className = 'wz-hide';
         head.appendChild(btnHide);
         box.appendChild(head);
 
         const body = el('div', '');
         body.className = 'wz-body';
         box.appendChild(body);
+
+        // 抽屉样式：收起后贴右边缘变成一条竖把手
+        if (!document.getElementById('temuWizardStyle')) {
+            const st = document.createElement('style');
+            st.id = 'temuWizardStyle';
+            st.textContent =
+                '#temuListingWizard.wz-collapsed{width:38px!important;max-height:none!important;overflow:hidden!important;' +
+                'padding:12px 4px!important;border-radius:12px 0 0 12px!important;right:0!important;left:auto!important;' +
+                'top:50%!important;transform:translateY(-50%);cursor:pointer;box-shadow:-4px 0 16px rgba(0,0,0,.16)!important;}' +
+                '#temuListingWizard.wz-collapsed .wz-body{display:none!important;}' +
+                '#temuListingWizard.wz-collapsed .wz-head{flex-direction:column;gap:10px;margin:0!important;cursor:pointer;}' +
+                '#temuListingWizard.wz-collapsed .wz-title{writing-mode:vertical-rl;letter-spacing:3px;font-size:13px;' +
+                'font-weight:600;max-height:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}' +
+                '#temuListingWizard.wz-collapsed .wz-grip{display:none;}' +
+                '#temuListingWizard.wz-collapsed .wz-hide{writing-mode:vertical-rl;letter-spacing:2px;padding:8px 4px;font-size:12px;background:transparent;}';
+            document.head.appendChild(st);
+        }
+
+        // 收起/展开：用 addEventListener，避免被页面脚本覆盖 onclick
+        const LS_COL = lsKey(mallId, 'wizardCollapsed');
+        const LS_POS = lsKey(mallId, 'wizardPos');
+        const applyCollapsed = (collapsed) => {
+            box.classList.toggle('wz-collapsed', collapsed);
+            btnHide.textContent = collapsed ? '展开' : '收起';
+            if (!collapsed) {
+                // 展开时恢复记住的位置
+                try {
+                    const p = JSON.parse(localStorage.getItem(LS_POS) || 'null');
+                    if (p && isFinite(p.left) && isFinite(p.top)) {
+                        box.style.left = p.left + 'px';
+                        box.style.top = p.top + 'px';
+                        box.style.right = 'auto';
+                        return;
+                    }
+                } catch (e) { /* 位置记录坏了就用默认位置 */ }
+                box.style.right = '16px';
+                box.style.top = '70px';
+                box.style.left = 'auto';
+            }
+            try { localStorage.setItem(LS_COL, collapsed ? '1' : '0'); } catch (e) { /* 存不了就算了 */ }
+        };
+        const toggle = (e) => {
+            if (e) { e.stopPropagation(); e.preventDefault(); }
+            applyCollapsed(!box.classList.contains('wz-collapsed'));
+        };
+        btnHide.addEventListener('click', toggle);
+        // 收起态点整条都能展开
+        box.addEventListener('click', (e) => {
+            if (!box.classList.contains('wz-collapsed')) return;
+            toggle(e);
+        });
+        // 挡掉标题栏拖动，别让点按钮时把面板拖走
+        btnHide.addEventListener('mousedown', (e) => { e.stopPropagation(); });
+        // 初始化：位置恢复和收起恢复都在 applyCollapsed 里做
+        let wantCollapsed = false;
+        try { wantCollapsed = localStorage.getItem(LS_COL) === '1'; } catch (e) { /* 读不了就用默认 */ }
+        applyCollapsed(wantCollapsed);
+
+        // ---------- 拖动 ----------
+        let dragging = false, grabX = 0, grabY = 0;
+        head.addEventListener('mousedown', (e) => {
+            if (e.button !== 0) return;
+            const r = box.getBoundingClientRect();
+            dragging = true;
+            grabX = e.clientX - r.left;
+            grabY = e.clientY - r.top;
+            box.style.left = r.left + 'px';
+            box.style.top = r.top + 'px';
+            box.style.right = 'auto';
+            box.style.opacity = '.92';
+            e.preventDefault();
+        });
+        document.addEventListener('mousemove', (e) => {
+            if (!dragging) return;
+            const w = box.offsetWidth;
+            const maxX = Math.max(0, window.innerWidth - w);
+            const maxY = Math.max(0, window.innerHeight - 44);
+            const x = Math.min(Math.max(0, e.clientX - grabX), maxX);
+            const y = Math.min(Math.max(0, e.clientY - grabY), maxY);
+            box.style.left = x + 'px';
+            box.style.top = y + 'px';
+        });
+        document.addEventListener('mouseup', () => {
+            if (!dragging) return;
+            dragging = false;
+            box.style.opacity = '1';
+            try {
+                localStorage.setItem(LS_POS, JSON.stringify({
+                    left: parseInt(box.style.left, 10) || 0,
+                    top: parseInt(box.style.top, 10) || 0
+                }));
+            } catch (e) { /* 存不了就不记 */ }
+        });
 
         // 原来的标题行不要了
         if (rundata.pTitle) rundata.pTitle.style.display = 'none';
@@ -458,15 +554,45 @@ function buildConfirmed(row, note) {
         // 跑起来后把前 3 步收起来，让进度和失败列表占满视野
         [step1, step2, step3].forEach(s => { s.className = 'wz-step'; });
 
-        // ---------- 第 4 步：开始 ----------
-        const step4 = card('④ 开始', '不确定就先存草稿，草稿不会发布，检查没问题再上架');
-        const btnRow = el('div', 'display:flex;gap:8px;');
-        const btnSave = el('button', 'flex:1;border:none;background:' + C.blue + ';color:#fff;border-radius:10px;padding:10px;cursor:pointer;font-size:14px;font-weight:600;', '只存草稿');
-        const btnSubmit = el('button', 'flex:1;border:none;background:' + C.orange + ';color:#fff;border-radius:10px;padding:10px;cursor:pointer;font-size:14px;font-weight:600;', '正式上架');
-        btnRow.appendChild(btnSave);
-        btnRow.appendChild(btnSubmit);
-        step4.appendChild(btnRow);
+        // ---------- 第 4 步：先选模式，再点开始 ----------
+        const step4 = card('④ 选模式，然后开始', '不确定就选「只存草稿」。草稿不会发布，传完去草稿箱检查，没问题再上架');
+        const modeWrap = el('div', 'display:flex;flex-direction:column;gap:6px;margin-bottom:10px;');
+        const mkMode = (value, title, desc, danger) => {
+            const lab = el('label', 'display:flex;align-items:flex-start;gap:8px;padding:9px 10px;border:1px solid ' + C.line + ';border-radius:10px;cursor:pointer;');
+            const radio = el('input', 'margin-top:3px;flex:0 0 auto;');
+            radio.type = 'radio';
+            radio.name = 'wzAction';
+            radio.value = value;
+            const txt = el('div', 'flex:1;min-width:0;');
+            txt.appendChild(el('div', 'font-size:13px;font-weight:600;color:' + (danger ? C.orange : C.text) + ';', title));
+            txt.appendChild(el('div', 'font-size:11px;color:' + C.sub + ';margin-top:2px;', desc));
+            lab.appendChild(radio);
+            lab.appendChild(txt);
+            modeWrap.appendChild(lab);
+            return { lab, radio };
+        };
+        const mSave = mkMode('save', '只存草稿', '不会发布出去。传完去草稿箱检查', false);
+        const mSubmit = mkMode('submit', '正式上架', '会真的发布出去，不能撤销', true);
+        mSave.radio.checked = true;
+        step4.appendChild(modeWrap);
+
+        const btnGo = el('button', 'width:100%;border:none;color:#fff;border-radius:10px;padding:11px;cursor:pointer;font-size:15px;font-weight:600;', '开始存草稿');
+        step4.appendChild(btnGo);
         body.appendChild(step4);
+
+        // 选中的模式变危险时，按钮跟着变色提醒
+        const syncGo = () => {
+            const isSubmit = mSubmit.radio.checked;
+            btnGo.textContent = isSubmit ? '确认上架' : '开始存草稿';
+            btnGo.style.background = isSubmit ? C.orange : C.blue;
+            [mSave, mSubmit].forEach(m => {
+                m.lab.style.borderColor = m.radio.checked ? C.blue : C.line;
+                m.lab.style.background = m.radio.checked ? '#f0f7ff' : '#fff';
+            });
+        };
+        mSave.radio.addEventListener('change', syncGo);
+        mSubmit.radio.addEventListener('change', syncGo);
+        syncGo();
 
         // ---------- 统计区 ----------
         const stat = card('进度', '');
@@ -510,30 +636,38 @@ function buildConfirmed(row, note) {
         if (rundata.bottomDiv) { rundata.bottomDiv.style.display = 'none'; }
 
         // ---------- 行为 ----------
-        btnSave.onclick = () => mainFun(rundata, "存草稿");
-        btnSubmit.onclick = () => {
-            if (!confirm("确认要正式上架吗？\n\n上架后商品会真的发布出去，不是草稿。\n建议先「只存草稿」检查一遍。")) return;
-            mainFun(rundata, "上架");
-        };
-        btnRetry.onclick = () => mainFun(rundata, lastActionName(rundata), { onlyRetry: true });
-        btnStop.onclick = () => { rundata.stopRequested = true; stage.textContent = "正在停止…（当前这张图传完就停）"; };
+        // 记住上次选的模式，重跑失败项时沿用
+        rundata._lastAction = 'save';
+        const currentAction = () => (mSubmit.radio.checked ? 'submit' : 'save');
+        const actionName = (a) => (a === 'submit' ? '上架' : '存草稿');
 
-        const lastAction = (rundata._lastAction = rundata._lastAction || 'save');
-        function lastActionName() { return lastAction === 'submit' ? '上架' : '存草稿'; }
-        const _save = btnSave.onclick, _submit = btnSubmit.onclick;
-        btnSave.onclick = () => { rundata._lastAction = 'save'; _save(); };
-        btnSubmit.onclick = () => { if (confirm("确认要正式上架吗？\n\n上架后商品会真的发布出去，不是草稿。\n建议先「只存草稿」检查一遍。")) { rundata._lastAction = 'submit'; mainFun(rundata, "上架"); } };
+        btnGo.addEventListener('click', () => {
+            const action = currentAction();
+            if (action === 'submit') {
+                if (!confirm("确认要正式上架吗？\n\n上架后商品会真的发布出去，不能撤销。\n建议先选「只存草稿」跑一遍，检查没问题再上架。")) return;
+            }
+            rundata._lastAction = action;
+            mainFun(rundata, actionName(action));
+        });
+
+        // 重跑沿用上次跑的模式，而不是现在选的那个（避免中途改主意）
+        btnRetry.addEventListener('click', () => {
+            mainFun(rundata, actionName(rundata._lastAction || 'save'), { onlyRetry: true });
+        });
+        btnStop.addEventListener('click', () => { rundata.stopRequested = true; stage.textContent = "正在停止…（当前这张图传完就停）"; });
 
         // 覆盖原有按钮，避免旧监听重复触发
-        rundata.buttonSave.onclick = null;
-        rundata.buttonSubmit.onclick = null;
+        if (rundata.buttonSave) rundata.buttonSave.onclick = null;
+        if (rundata.buttonSubmit) rundata.buttonSubmit.onclick = null;
 
         rundata.ui = {
             setStage(t) { stage.textContent = t || ''; },
             setCurrent(huohao, i, n) { stage.textContent = "正在处理 " + huohao + "（" + i + "/" + n + "）"; },
             setRunning(on) {
-                btnSave.disabled = on; btnSubmit.disabled = on;
-                btnSave.style.opacity = btnSubmit.style.opacity = on ? '.5' : '1';
+                btnGo.disabled = on;
+                btnGo.style.opacity = on ? '.5' : '1';
+                mSave.radio.disabled = on;
+                mSubmit.radio.disabled = on;
                 btnStop.style.display = on ? 'block' : 'none';
                 btnRetry.style.display = on ? 'none' : (Number(nFail.textContent) > 0 ? 'block' : 'none');
                 // 跑起来：收起前 3 步，把进度卡顶到眼前；跑完再展开
