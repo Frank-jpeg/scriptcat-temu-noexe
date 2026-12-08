@@ -1,12 +1,12 @@
 // ==UserScript==
-// @name         商品上架全托版自改版 v1.7.2
+// @name         商品上架全托版自改版 v1.7.3
 // @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
 // @description  上架商品（全托管）；断点续传、可续跑失败项；表格/图片/模板在浏览器内处理，不依赖杨总下载器
 // @author       TonyTonyYang（改造：去除下载器依赖 + 续传）
 // @match        https://agentseller.temu.com/goods/list*
 // @match        https://agentseller.temu.com/goods/edit*
 // @grant        none
-// @version      1.7.2
+// @version      1.7.3
 // @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // ==/UserScript==
@@ -2340,6 +2340,8 @@ async function captureTemplate(productId, name) {
             }
             rundata.imageFiles = Array.from(rundata.inputImagePath.files);
             rundata.imageMode = imageMode;
+            // 子目录模式：货号 → 子文件夹名，computeFileInfo 靠它定位图片目录
+            rundata.folderMap = getExcelContenData.folderMap || {};
 
             // ---------- 打开账本，登记本批 ----------
             const excelFile = rundata.inputExcelPath.files[0];
