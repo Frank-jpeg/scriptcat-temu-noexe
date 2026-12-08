@@ -1,12 +1,12 @@
 // ==UserScript==
-// @name         商品上架全托版自改版 v1.7.8
+// @name         商品上架全托版自改版 v1.7.9
 // @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
 // @description  上架商品（全托管）；断点续传、可续跑失败项；表格/图片/模板在浏览器内处理，不依赖杨总下载器
 // @author       TonyTonyYang（改造：去除下载器依赖 + 续传）
 // @match        https://agentseller.temu.com/goods/list*
 // @match        https://agentseller.temu.com/goods/edit*
 // @grant        none
-// @version      1.7.8
+// @version      1.7.9
 // @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // ==/UserScript==
@@ -352,7 +352,7 @@ function buildConfirmed(row, note) {
 }
 
     // 由 build.py 注入，与脚本头 @version 保持一致。
-    const SCRIPT_VERSION = '1.7.8';
+    const SCRIPT_VERSION = '1.7.9';
     // ===== 图片规则 / SKU 配置：统一给界面与执行前校验使用 =====
     function listingSkus(productModel) {
         const skcs = productModel && productModel.model && productModel.model.productSkcReqs;
@@ -1215,6 +1215,9 @@ function buildConfirmed(row, note) {
         imgRow.appendChild(imgText);
         imgRow.appendChild(imgBarWrap);
         curBox.appendChild(imgRow);
+        const productSteps=el('div','margin-top:6px;font-size:12px;line-height:1.65;word-break:break-all;');
+        const activeSteps=new Map();
+        stat.appendChild(productSteps);
         stat.appendChild(curBox);
 
         const stage = el('div', 'margin-top:8px;font-size:12px;color:' + C.sub + ';min-height:16px;word-break:break-all;', '还没开始');
@@ -1309,6 +1312,13 @@ function buildConfirmed(row, note) {
 
         rundata.ui = {
             setStage(t) { stage.textContent = t || ''; },
+            setProductStep(code,index,total,key,info){
+                let node=activeSteps.get(code);
+                if(!node){node=el('div','');activeSteps.set(code,node);productSteps.appendChild(node);}
+                const label={check:'查重',images:'传图',wait:'等待提交',draft:'准备草稿',submit:'提交中'}[key] || key;
+                node.textContent=`第 ${index}/${total} 款 · ${code} · ${label}`+(key==='images'?` ${info.seq}/${info.total}`:'');
+            },
+            clearProductStep(code){activeSteps.get(code)?.remove();activeSteps.delete(code);},
             setCurrent(huohao, i, n) {
                 stage.textContent = "正在处理 " + huohao + "（" + i + "/" + n + "）";
                 curName.textContent = "第 " + i + " / " + n + " 款：" + huohao;
@@ -2460,6 +2470,26 @@ async function captureTemplate(productId, name) {
         });
     }
 
+    // 两个工作位各自持有一款；平台写操作共用一条串行队列。
+    async function runListingProducts(items, stopped, handle) {
+        let cursor=0, fatal=null, tail=Promise.resolve();
+        const halted=()=>!!fatal || stopped();
+        const submit=task=>{
+            const next=tail.then(()=>halted()?undefined:task());
+            tail=next.catch(()=>{});
+            return next;
+        };
+        async function worker(){
+            while (!halted() && cursor<items.length) {
+                const index=cursor++;
+                try { await handle(items[index],index,submit,halted); }
+                catch(e){fatal=fatal || e;}
+            }
+        }
+        await Promise.all([worker(),worker()]);
+        if(fatal) throw fatal;
+    }
+
     async function mainFun(rundata, actionName, opts) {
         opts = opts || {};
         const action = actionName === "上架" ? "submit" : "save";
@@ -2634,7 +2664,7 @@ async function captureTemplate(productId, name) {
             const todo = opts.onlyRetry
                 ? retryableRows(rows, action)
                 : rows.filter(r => decideRun(r, action).run);
-            const todoSet = new Set(todo.map(r => String(r.huohao)));
+
 
             if (!todo.length) {
                 const s = summarize(rows);
@@ -2645,17 +2675,14 @@ async function captureTemplate(productId, name) {
                 return await finish();
             }
 
-            let hitDailyLimit = false;
-            let handled = 0;
-
-            for (let index = 0; index < totalCount; index++) {
-                if (rundata.stopRequested) { say("已停止。已完成的不会丢，点「继续」可以从断点接着跑"); break; }
-                if (hitDailyLimit) break;
-
-                let row = rows[index];
-                if (!row) continue;
-                if (!todoSet.has(String(row.huohao))) continue;
-                handled++;
+            let hitDailyLimit=false, hitRateLimit=false;
+            const detectRate=value=>{ if (/HTTP 429|^429$|请求过于频繁|请求频繁|too many requests/i.test(String(value || ''))) hitRateLimit=true; };
+            const platform=async (...args)=>{
+                try { const reply=await postTemu(...args); detectRate(reply?.errorCode); detectRate(reply?.errorMsg); return reply; }
+                catch(e){detectRate(e.message);throw e;}
+            };
+            await runListingProducts(todo,()=>rundata.stopRequested || hitDailyLimit || hitRateLimit,async (item,index,submit,halted)=>{
+                let row=item;
                 row = {...row, attemptAction:action};
 
                 const huohao = row.huohao;
@@ -2663,13 +2690,13 @@ async function captureTemplate(productId, name) {
                 // 开始传图后状态会改成 images，先保留可复用的草稿号。
                 const previousDraftId = reusableDraftId(row) || (row.state === ROW_STATE.done && row.action === 'save' ? row.draftId : '');
 
-                if (ui.setCurrent) ui.setCurrent(huohaoNew, handled, todo.length);
-                say((opts.onlyRetry ? "重跑 " : "处理 ") + handled + "/" + todo.length + "：" + huohaoNew);
-
+                const step=(key,info)=>ui.setProductStep?.(huohaoNew,index+1,todo.length,key,info);
+                step('check');
+                try {
                 // ---------- 排除货号 ----------
                 if (expHuohao.indexOf(huohao) > -1 || expHuohao.indexOf(huohaoNew) > -1) {
                     row = Object.assign({}, row, { state: ROW_STATE.skipped, reason: "在排除名单里", updatedAt: Date.now() });
-                    await putRow(db, row); await refresh(); continue;
+                    await putRow(db, row); await refresh(); return;
                 }
 
                 // ---------- 标题 ----------
@@ -2679,32 +2706,32 @@ async function captureTemplate(productId, name) {
                 }
                 if (productName.length < 60) {
                     row = buildFailed(row, "标题太短（" + productName.length + " 字，至少 60 字），在表格里把标题写长一点");
-                    await putRow(db, row); await refresh(); continue;
+                    await putRow(db, row); await refresh(); return;
                 }
                 if (NeedCheckTitle && sensitiveWordFiltering && sensitiveWordFiltering.length > 0) {
                     const t = productName.replace(/\r? |\r/g, '').toLowerCase();
                     const hit = sensitiveWordFiltering.find(w => t.includes(w));
                     if (hit) {
                         row = buildFailed(row, "标题里有敏感词「" + hit + "」，改一下表格里的标题");
-                        await putRow(db, row); await refresh(); continue;
+                        await putRow(db, row); await refresh(); return;
                     }
                 }
 
                 try {
                     // ---------- 平台查重：店内已有这个货号 ----------
-                    if (ui.setStep) ui.setStep('check');
-                    const pq = await postTemu("https://agentseller.temu.com/visage-agent-seller/product/skc/pageQuery",
+                    step('check');
+                    const pq = await platform("https://agentseller.temu.com/visage-agent-seller/product/skc/pageQuery",
                         { page: 1, pageSize: 20, skuExtCodes: [huohaoNew] });
                     if (!pq.result) {
                         row = buildFailed(row, "查店内是否已有这个货号时接口报错");
-                        await putRow(db, row); await refresh(); continue;
+                        await putRow(db, row); await refresh(); return;
                     }
                     if (pq.result.total > 0 && pq.result.pageItems[0].removeStatus != 1) {
                         row = Object.assign({}, row, {
                             state: ROW_STATE.skipped, action,
                             reason: "店内已经有这个货号了，没重复发", updatedAt: Date.now()
                         });
-                        await putRow(db, row); await refresh(); continue;
+                        await putRow(db, row); await refresh(); return;
                     }
 
                     // ---------- 图片 ----------
@@ -2714,34 +2741,34 @@ async function captureTemplate(productId, name) {
                     const sequences = [...new Set([...carouselSeq, ...detailSeq, materialSeq[0], ...skuImageIndexArr.map(Number)])].sort((a,b) => a-b);
                     let images;
                     try {
-                        if (ui.setStep) ui.setStep('images', {seq:0, total:sequences.length});
+                        step('images', {seq:0, total:sequences.length});
                         images = await collectListingImages(sequences, async seq => {
                             const materialName = huohao + '-' + String(seq).padStart(2,'0');
                             const [fi] = await computeFileInfo(rundata, huohao, [{seq,materialName,filename:materialName+'.jpg'}], inputImageWidthValue,inputImageHeightValue,imageMode);
-                            const created = await postTemu('https://agentseller.temu.com/phoenix-mms/material/create', {
+                            const created = await platform('https://agentseller.temu.com/phoenix-mms/material/create', {
                                 folderId:0,createDetailList:[{materialType:1,materialMd5:fi.md5,materialName}]
                             });
                             const detail = created?.result?.responseDetailList?.[0];
                             if (!created?.success || !detail) throw new Error(created?.errorMsg || '图片校验失败');
                             let url = detail.imgUrl;
                             if (!detail.alreadyExists) {
-                                const sig = await postTemu('https://agentseller.temu.com/general_auth/get_signature?sdk_version=js-0.0.40&tag_name=product-material-tag&scene_id=agent-seller', {bucket_tag:'product-material-tag'});
+                                const sig = await platform('https://agentseller.temu.com/general_auth/get_signature?sdk_version=js-0.0.40&tag_name=product-material-tag&scene_id=agent-seller', {bucket_tag:'product-material-tag'});
                                 if (!sig?.signature) throw new Error(sig?.errorMsg || '获取上传许可失败');
                                 fi.signature=sig.signature; fi.materialid=detail.id;
-                                url=await storeImage(mallId,fi);
+                                try {url=await storeImage(mallId,fi);} catch(e){detectRate(e.message);throw e;}
                             }
                             return {seq,md5:fi.md5,url};
                         }, async receipts => {
                             row = {...row,images:receipts,updatedAt:Date.now()};
                             await putRow(db,row);
-                            if (ui.setStep) ui.setStep('images',{seq:receipts.length,total:sequences.length});
-                        }, () => rundata.stopRequested);
+                            step('images',{seq:receipts.length,total:sequences.length});
+                        }, halted);
                     } catch (e) {
+                        detectRate(e.message);
                         row=buildFailed(row,friendlyReason(e.message)); await putRow(db,row); await refresh();
-                        if (/429|请求过于频繁|请求频繁|too many requests/i.test(e.message)) { say('平台限流，已停下，可稍后继续'); return await finish(); }
-                        continue;
+                        return;
                     }
-                    if (!images || rundata.stopRequested) { say('已停止，未提交当前商品'); break; }
+                    if (!images || halted()) { say('已停止，未提交当前商品'); return; }
 
                     // ---------- 组装提交体（与原脚本一致）----------
                     // 每款独立复制，避免运行时的标题/图片/货号污染保存的模板。
@@ -2772,16 +2799,28 @@ async function captureTemplate(productId, name) {
                         body.productSkcReqs[0].productSkuReqs[i3].supplierPrice = Math.round(Number(skuPriceArr[i3]) * 100 * PriceMultiple);
                     }
 
-                    if (rundata.stopRequested) { say('已停止，未提交当前商品'); break; }
+                    if (halted()) { say('已停止，未提交当前商品'); return; }
                     verifyListingImages(body,images,{carousel:carouselSeq,detail:detailSeq,material:materialSeq[0],sku:skuImageIndexArr},rundata.productModel.model);
+                    step('wait');
+                    await submit(async()=>{
                     // ---------- 草稿：能复用就复用 ----------
-                    if (ui.setStep) ui.setStep('draft');
+                    step('draft');
                     let draftId = previousDraftId;
                     if (!draftId) {
-                        const addData = await postTemu("https://agentseller.temu.com/visage-agent-seller/product/draft/add", { catId });
+                        let addData;
+                        try {
+                            // 创建草稿也可能已成功但没有回执；先记意图，避免重试建两份。
+                            const preDraft=row;row=buildIntent(row,action,'');await putRow(db,row);
+                            if(halted()){row=preDraft;await putRow(db,row);return;}
+                            addData=await platform("https://agentseller.temu.com/visage-agent-seller/product/draft/add",{catId});
+                            if(typeof addData?.success!=='boolean' || (addData.success && !addData.result?.productDraftId)) throw new Error('缺少草稿号');
+                        } catch(e){
+                            row={...row,state:ROW_STATE.uncertain,reason:'建草稿回执不明确，请先到草稿箱核对，不自动重建',updatedAt:Date.now()};
+                            await putRow(db,row);await refresh();return;
+                        }
                         if (!addData || !addData.success) {
                             row = buildFailed(row, "建草稿失败：" + ((addData && addData.errorMsg) || "接口没返回结果"));
-                            await putRow(db, row); await refresh(); continue;
+                            await putRow(db, row); await refresh(); return;
                         }
                         draftId = addData.result.productDraftId;
                         row = Object.assign({}, row, { draftId: String(draftId), state: ROW_STATE.draft, updatedAt: Date.now() });
@@ -2789,16 +2828,18 @@ async function captureTemplate(productId, name) {
                     }
 
                     body.productDraftId = draftId;
-                    if (rundata.stopRequested) { say('已停止，未提交当前商品'); break; }
+                    if (halted()) { say('已停止，未提交当前商品'); return; }
                     // ---------- 写前意图：先落盘，再发请求 ----------
+                    const beforeIntent=row;
                     row = buildIntent(row, action, draftId);
                     await putRow(db, row);
+                    if (halted()) {row=beforeIntent;await putRow(db,row);return;}
                     say((action === "submit" ? "正在上架 " : "正在存草稿 ") + huohaoNew);
-                    if (ui.setStep) ui.setStep('submit', { action: action });
+                    step('submit', { action: action });
 
                     let addData;
                     try {
-                        addData = await postTemu(finalSubmitURL, body, false);
+                        addData = await platform(finalSubmitURL, body, false);
                         if (typeof addData?.success !== 'boolean') throw new Error('回执缺少结果标志');
                     } catch (e) {
                         // 请求发出去了但没拿到回执：不能当失败重发，标待核对
@@ -2807,20 +2848,20 @@ async function captureTemplate(productId, name) {
                             reason: "提交请求中断，没收到回执。已停止重发，请到平台核对这一款到底成没成",
                             updatedAt: Date.now()
                         });
-                        await putRow(db, row); await refresh(); continue;
+                        await putRow(db, row); await refresh(); return;
                     }
 
                     if (addData && addData.success) {
                         if (action === 'save') {
                             try {
-                                const saved = await postTemu('https://agentseller.temu.com/visage-agent-seller/product/draft/query', {productDraftId: draftId});
+                                const saved = await platform('https://agentseller.temu.com/visage-agent-seller/product/draft/query', {productDraftId: draftId});
                                 if (!saved?.success || !saved.result) throw new Error(saved?.errorMsg || '未能读取已保存的草稿');
                                 const missing = listingDraftDifferences(body, saved.result);
                                 if (missing.length) throw new Error('与提交值不一致：' + missing.join('、'));
                             } catch (error) {
                                 row = Object.assign({}, row, {state: ROW_STATE.uncertain, updatedAt: Date.now(),
                                     reason: '草稿已保存，核对未通过：' + error.message});
-                                await putRow(db, row); await refresh(); continue;
+                                await putRow(db, row); await refresh(); return;
                             }
                         }
                         row = buildDone(row, action, action === "submit" ? "上架成功" : "草稿已保存");
@@ -2843,6 +2884,7 @@ async function captureTemplate(productId, name) {
                         }
                     }
                     await refresh();
+                    });
                 } catch (error) {
                     console.error('Error:', error);
                     // 写前意图一旦落盘，提交后的本地异常也不能把商品改成可自动重发。
@@ -2852,11 +2894,14 @@ async function captureTemplate(productId, name) {
                     try { await putRow(db, row); } catch (e2) { console.log(e2); }
                     await refresh();
                 }
-            }//for
+                } finally { ui.clearProductStep?.(huohaoNew); }
+            });
 
             const s = await refresh();
             if (hitDailyLimit) {
                 say("今天的发品额度用完了，已停在断点。明天打开面板点「继续」就能接着跑");
+            } else if(hitRateLimit) { say('平台限流，已停止领取新款；稍后可点继续');
+            } else if(rundata.stopRequested) { say('已停止，本批未完成的款可继续');
             } else if (s.uncertain > 0) {
                 say("跑完了。有 " + s.uncertain + " 款回执不明，需要你到平台核对，脚本不会自动重发");
             } else if (s.failed > 0) {

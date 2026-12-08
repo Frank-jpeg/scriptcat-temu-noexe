@@ -42,3 +42,19 @@ test('结果 CSV 导出全批、保留待核对状态和缺失 ID，正确转义
  const csv=vm.runInNewContext(src.slice(r,t)+src.slice(x,y)+';listingResultsCsv')([{huohao:'old',huohaoNew:'new',state:'submitting',action:'submit',draftId:'123'},{huohao:'=1+2',state:'failed',reason:'缺图,"03"'}]);
  assert.match(csv,/new","正式上架","待核对","123",""/);assert.match(csv,/'=1\+2/);assert.match(csv,/"缺图,""03"""/);assert.equal(csv.split('\r\n').length,3);
 });
+
+const runProducts=vm.runInNewContext(src.slice(a,b)+';runListingProducts',{URL});
+test('整批每款只领取一次，同时处理两款但两份写请求不重叠',async()=>{
+ const items=[1,2,3,4,5,6],starts=[],writes=[];let active=0,peak=0,writing=0;
+ await runProducts(items,()=>false,async(item,index,submit)=>{
+    starts.push(item);peak=Math.max(peak,++active);await sleep(index%2?1:4);
+    await submit(async()=>{assert.equal(++writing,1);writes.push(item);await sleep(4);writing--;});active--;
+ });assert.equal(peak,2);assert.deepEqual(starts,items);assert.deepEqual(writes.sort(),items);
+});
+test('停止或平台限流后，在途提交收尾，等待队列和余下商品不再提交',async()=>{
+ let halt=false, release;const gate=new Promise(r=>release=r),claimed=[],commits=[];
+ await runProducts([1,2,3],()=>halt,async(item,index,submit)=>{
+    claimed.push(item);const pending=submit(async()=>{commits.push(item);await gate;halt=true;});
+    if(item===2)release();await pending;
+ });assert.deepEqual(claimed,[1,2]);assert.deepEqual(commits,[1]);
+});
