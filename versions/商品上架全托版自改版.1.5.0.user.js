@@ -1,0 +1,2421 @@
+// ==UserScript==
+// @name         商品上架全托版自改版 v1.5.0
+// @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
+// @description  上架商品（全托管）；断点续传、可续跑失败项；表格/图片/模板在浏览器内处理，不依赖杨总下载器
+// @author       TonyTonyYang（改造：去除下载器依赖 + 续传）
+// @match        https://agentseller.temu.com/goods/list*
+// @match        https://agentseller.temu.com/goods/edit*
+// @grant        none
+// @version      1.5.0
+// @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
+// @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
+// ==/UserScript==
+
+(async function () {
+    'use strict';
+
+/* read-excel-file 5.8.8
+MIT License
+
+Copyright (c) 2018 gitlab.com/catamphetamine
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+*/
+const parseExcel=(()=>{const module={exports:{}},exports=module.exports;
+!function(r,e){"object"==typeof exports&&"undefined"!=typeof module?module.exports=e():"function"==typeof define&&define.amd?define(e):(r="undefined"!=typeof globalThis?globalThis:r||self).readXlsxFile=e()}(this,(function(){"use strict";var r={createDocument:function(r){
+      const doc=(new DOMParser).parseFromString(r.trim(),"text/xml");
+      for(const cell of doc.getElementsByTagNameNS("*","c")) {
+        if(cell.getAttribute("t")==="inlineStr"&&!cell.children.length&&!cell.textContent.trim()) {
+          const value=doc.createElementNS(cell.namespaceURI,"is");
+          value.appendChild(doc.createElementNS(cell.namespaceURI,"t"));cell.appendChild(value);
+        }
+      }
+      return doc;
+    }},e=Uint8Array,t=Uint16Array,n=Uint32Array,o=new e([0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0,0,0,0]),i=new e([0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13,0,0]),u=new e([16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]),a=function(r,e){for(var o=new t(31),i=0;i<31;++i)o[i]=e+=1<<r[i-1];var u=new n(o[30]);for(i=1;i<30;++i)for(var a=o[i];a<o[i+1];++a)u[a]=a-o[i]<<5|i;return[o,u]},l=a(o,2),f=l[0],c=l[1];f[28]=258,c[258]=28;for(var s=a(i,0)[0],p=new t(32768),y=0;y<32768;++y){var m=(43690&y)>>>1|(21845&y)<<1;m=(61680&(m=(52428&m)>>>2|(13107&m)<<2))>>>4|(3855&m)<<4,p[y]=((65280&m)>>>8|(255&m)<<8)>>>1}var b=function(r,e,n){for(var o=r.length,i=0,u=new t(e);i<o;++i)r[i]&&++u[r[i]-1];var a,l=new t(e);for(i=0;i<e;++i)l[i]=l[i-1]+u[i-1]<<1;if(n){a=new t(1<<e);var f=15-e;for(i=0;i<o;++i)if(r[i])for(var c=i<<4|r[i],s=e-r[i],y=l[r[i]-1]++<<s,m=y|(1<<s)-1;y<=m;++y)a[p[y]>>>f]=c}else for(a=new t(o),i=0;i<o;++i)r[i]&&(a[i]=p[l[r[i]-1]++]>>>15-r[i]);return a},v=new e(288);for(y=0;y<144;++y)v[y]=8;for(y=144;y<256;++y)v[y]=9;for(y=256;y<280;++y)v[y]=7;for(y=280;y<288;++y)v[y]=8;var d=new e(32);for(y=0;y<32;++y)d[y]=5;var h=b(v,9,1),g=b(d,5,1),w=function(r){for(var e=r[0],t=1;t<r.length;++t)r[t]>e&&(e=r[t]);return e},O=function(r,e,t){var n=e/8|0;return(r[n]|r[n+1]<<8)>>(7&e)&t},S=function(r,e){var t=e/8|0;return(r[t]|r[t+1]<<8|r[t+2]<<16)>>(7&e)},j=function(r,o,i){(null==o||o<0)&&(o=0),(null==i||i>r.length)&&(i=r.length);var u=new(2==r.BYTES_PER_ELEMENT?t:4==r.BYTES_PER_ELEMENT?n:e)(i-o);return u.set(r.subarray(o,i)),u},P=["unexpected EOF","invalid block type","invalid length/literal","invalid distance","stream finished","no stream handler",,"no callback","invalid UTF-8 data","extra field too long","date not in range 1980-2099","filename too long","stream finishing","invalid zip data"],E=function(r,e,t){var n=new Error(e||P[r]);if(n.code=r,Error.captureStackTrace&&Error.captureStackTrace(n,E),!t)throw n;return n},A=function(r,t,n){var a=r.length;if(!a||n&&n.f&&!n.l)return t||new e(0);var l=!t||n,c=!n||n.i;n||(n={}),t||(t=new e(3*a));var p=function(r){var n=t.length;if(r>n){var o=new e(Math.max(2*n,r));o.set(t),t=o}},y=n.f||0,m=n.p||0,v=n.b||0,d=n.l,P=n.d,A=n.m,C=n.n,x=8*a;do{if(!d){y=O(r,m,1);var I=O(r,m+1,3);if(m+=3,!I){var N=r[(B=4+((m+7)/8|0))-4]|r[B-3]<<8,k=B+N;if(k>a){c&&E(0);break}l&&p(v+N),t.set(r.subarray(B,k),v),n.b=v+=N,n.p=m=8*k,n.f=y;continue}if(1==I)d=h,P=g,A=9,C=5;else if(2==I){var T=O(r,m,31)+257,D=O(r,m+10,15)+4,F=T+O(r,m+5,31)+1;m+=14;for(var V=new e(F),_=new e(19),M=0;M<D;++M)_[u[M]]=O(r,m+3*M,7);m+=3*D;var U=w(_),R=(1<<U)-1,$=b(_,U,1);for(M=0;M<F;){var B,L=$[O(r,m,R)];if(m+=15&L,(B=L>>>4)<16)V[M++]=B;else{var q=0,X=0;for(16==B?(X=3+O(r,m,3),m+=2,q=V[M-1]):17==B?(X=3+O(r,m,7),m+=3):18==B&&(X=11+O(r,m,127),m+=7);X--;)V[M++]=q}}var z=V.subarray(0,T),G=V.subarray(T);A=w(z),C=w(G),d=b(z,A,1),P=b(G,C,1)}else E(1);if(m>x){c&&E(0);break}}l&&p(v+131072);for(var Y=(1<<A)-1,W=(1<<C)-1,H=m;;H=m){var J=(q=d[S(r,m)&Y])>>>4;if((m+=15&q)>x){c&&E(0);break}if(q||E(2),J<256)t[v++]=J;else{if(256==J){H=m,d=null;break}var K=J-254;if(J>264){var Q=o[M=J-257];K=O(r,m,(1<<Q)-1)+f[M],m+=Q}var Z=P[S(r,m)&W],rr=Z>>>4;Z||E(3),m+=15&Z;G=s[rr];if(rr>3){Q=i[rr];G+=S(r,m)&(1<<Q)-1,m+=Q}if(m>x){c&&E(0);break}l&&p(v+131072);for(var er=v+K;v<er;v+=4)t[v]=t[v-G],t[v+1]=t[v+1-G],t[v+2]=t[v+2-G],t[v+3]=t[v+3-G];v=er}}n.l=d,n.p=H,n.b=v,n.f=y,d&&(y=1,n.m=A,n.d=P,n.n=C)}while(!y);return v==t.length?t:j(t,0,v)},C=new e(0),x=function(r,e){return r[e]|r[e+1]<<8},I=function(r,e){return(r[e]|r[e+1]<<8|r[e+2]<<16|r[e+3]<<24)>>>0},N=function(r,e){return I(r,e)+4294967296*I(r,e+4)};function k(r,e){return A(r,e)}var T="undefined"!=typeof TextDecoder&&new TextDecoder;try{T.decode(C,{stream:!0}),1}catch(r){}var D=function(r){for(var e="",t=0;;){var n=r[t++],o=(n>127)+(n>223)+(n>239);if(t+o>r.length)return[e,j(r,t-1)];o?3==o?(n=((15&n)<<18|(63&r[t++])<<12|(63&r[t++])<<6|63&r[t++])-65536,e+=String.fromCharCode(55296|n>>10,56320|1023&n)):e+=1&o?String.fromCharCode((31&n)<<6|63&r[t++]):String.fromCharCode((15&n)<<12|(63&r[t++])<<6|63&r[t++]):e+=String.fromCharCode(n)}};function F(r,e){if(e){for(var t="",n=0;n<r.length;n+=16384)t+=String.fromCharCode.apply(null,r.subarray(n,n+16384));return t}if(T)return T.decode(r);var o=D(r),i=o[0];return o[1].length&&E(8),i}var V=function(r,e){return e+30+x(r,e+26)+x(r,e+28)},_=function(r,e,t){var n=x(r,e+28),o=F(r.subarray(e+46,e+46+n),!(2048&x(r,e+8))),i=e+46+n,u=I(r,e+20),a=t&&4294967295==u?M(r,i):[u,I(r,e+24),I(r,e+42)],l=a[0],f=a[1],c=a[2];return[x(r,e+10),l,f,o,i+x(r,e+30)+x(r,e+32),c]},M=function(r,e){for(;1!=x(r,e);e+=4+x(r,e+2));return[N(r,e+12),N(r,e+4),N(r,e+20)]};function U(r){var t=function(r,t){for(var n={},o=r.length-22;101010256!=I(r,o);--o)(!o||r.length-o>65558)&&E(13);var i=x(r,o+8);if(!i)return{};var u=I(r,o+16),a=4294967295==u||65535==i;if(a){var l=I(r,o-12);(a=101075792==I(r,l))&&(i=I(r,l+32),u=I(r,l+48))}for(var f=t&&t.filter,c=0;c<i;++c){var s=_(r,u,a),p=s[0],y=s[1],m=s[2],b=s[3],v=s[4],d=s[5],h=V(r,d);u=v,f&&!f({name:b,size:y,originalSize:m,compression:p})||(p?8==p?n[b]=k(r.subarray(h,h+y),new e(m)):E(14,"unknown compression type "+p):n[b]=j(r,h,h+y))}return n}(new Uint8Array(r));return Promise.resolve(function(r){for(var e=[],t=0,n=Object.keys(r);t<n.length;t++){var o=n[t];e[o]=F(r[o])}return e}(t))}function R(r,e){for(var t=0;t<r.childNodes.length;){var n=r.childNodes[t];if(1===n.nodeType&&q(n)===e)return n;t++}}function $(r,e){for(var t=[],n=0;n<r.childNodes.length;){var o=r.childNodes[n];1===o.nodeType&&q(o)===e&&t.push(o),n++}return t}function B(r,e,t){for(var n=0;n<r.childNodes.length;){var o=r.childNodes[n];e?1===o.nodeType&&q(o)===e&&t(o,n):t(o,n),n++}}var L=/.+\:/;function q(r){return r.tagName.replace(L,"")}function X(r){if(1!==r.nodeType)return r.textContent;for(var e="<"+q(r),t=0;t<r.attributes.length;)e+=" "+r.attributes[t].name+'="'+r.attributes[t].value+'"',t++;e+=">";for(var n=0;n<r.childNodes.length;)e+=X(r.childNodes[n]),n++;return e+="</"+q(r)+">"}function z(r){var e,t,n=r.documentElement;return e=function(r){var e=R(r,"t");if(e)return e.textContent;var t="";return B(r,"r",(function(r){t+=R(r,"t").textContent})),t},t=[],B(n,"si",(function(r,n){t.push(e(r,n))})),t}function G(r,e){var t=e.createDocument(r),n={},o=R(t.documentElement,"workbookPr");o&&"1"===o.getAttribute("date1904")&&(n.epoch1904=!0),n.sheets=[];return function(r){return $(R(r.documentElement,"sheets"),"sheet")}(t).forEach((function(r){r.getAttribute("name")&&n.sheets.push({id:r.getAttribute("sheetId"),name:r.getAttribute("name"),relationId:r.getAttribute("r:id")})})),n}function Y(r,e){var t=e.createDocument(r),n={sheets:{},sharedStrings:void 0,styles:void 0};return function(r){return $(r.documentElement,"Relationship")}(t).forEach((function(r){var e=r.getAttribute("Target");switch(r.getAttribute("Type")){case"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles":n.styles=W(e);break;case"http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings":n.sharedStrings=W(e);break;case"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet":n.sheets[r.getAttribute("Id")]=W(e)}})),n}function W(r){return"/"===r[0]?r.slice(1):"xl/"+r}function H(r){return H="function"==typeof Symbol&&"symbol"==typeof Symbol.iterator?function(r){return typeof r}:function(r){return r&&"function"==typeof Symbol&&r.constructor===Symbol&&r!==Symbol.prototype?"symbol":typeof r},H(r)}function J(r,e){var t=Object.keys(r);if(Object.getOwnPropertySymbols){var n=Object.getOwnPropertySymbols(r);e&&(n=n.filter((function(e){return Object.getOwnPropertyDescriptor(r,e).enumerable}))),t.push.apply(t,n)}return t}function K(r){for(var e=1;e<arguments.length;e++){var t=null!=arguments[e]?arguments[e]:{};e%2?J(Object(t),!0).forEach((function(e){Q(r,e,t[e])})):Object.getOwnPropertyDescriptors?Object.defineProperties(r,Object.getOwnPropertyDescriptors(t)):J(Object(t)).forEach((function(e){Object.defineProperty(r,e,Object.getOwnPropertyDescriptor(t,e))}))}return r}function Q(r,e,t){return(e=function(r){var e=function(r,e){if("object"!==H(r)||null===r)return r;var t=r[Symbol.toPrimitive];if(void 0!==t){var n=t.call(r,e||"default");if("object"!==H(n))return n;throw new TypeError("@@toPrimitive must return a primitive value.")}return("string"===e?String:Number)(r)}(r,"string");return"symbol"===H(e)?e:String(e)}(e))in r?Object.defineProperty(r,e,{value:t,enumerable:!0,configurable:!0,writable:!0}):r[e]=t,r}function Z(r,e){if(!r)return{};var t,n,o=e.createDocument(r),i=(t=o,n=R(t.documentElement,"cellStyleXfs"),n?$(n,"xf"):[]).map(er),u=function(r){var e=R(r.documentElement,"numFmts");return e?$(e,"numFmt"):[]}(o).map(rr).reduce((function(r,e){return r[e.id]=e,r}),[]);return function(r){var e=R(r.documentElement,"cellXfs");return e?$(e,"xf"):[]}(o).map((function(r){return r.hasAttribute("xfId")?K(K({},i[r.xfId]),er(r,u)):er(r,u)}))}function rr(r){return{id:r.getAttribute("numFmtId"),template:r.getAttribute("formatCode")}}function er(r,e){var t={};if(r.hasAttribute("numFmtId")){var n=r.getAttribute("numFmtId");e[n]?t.numberFormat=e[n]:t.numberFormat={id:n}}return t}function tr(r,e){e&&e.epoch1904&&(r+=1462);return new Date(Math.round(24*(r-25569)*36e5))}function nr(r,e){var t="undefined"!=typeof Symbol&&r[Symbol.iterator]||r["@@iterator"];if(t)return(t=t.call(r)).next.bind(t);if(Array.isArray(r)||(t=function(r,e){if(!r)return;if("string"==typeof r)return or(r,e);var t=Object.prototype.toString.call(r).slice(8,-1);"Object"===t&&r.constructor&&(t=r.constructor.name);if("Map"===t||"Set"===t)return Array.from(r);if("Arguments"===t||/^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t))return or(r,e)}(r))||e&&r&&"number"==typeof r.length){t&&(r=t);var n=0;return function(){return n>=r.length?{done:!0}:{done:!1,value:r[n++]}}}throw new TypeError("Invalid attempt to iterate non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method.")}function or(r,e){(null==e||e>r.length)&&(e=r.length);for(var t=0,n=new Array(e);t<e;t++)n[t]=r[t];return n}function ir(r,e,t){if(r){var n=e[r];if(!n)throw new Error("Cell style not found: ".concat(r));if(!n.numberFormat)return!1;if(ur.indexOf(Number(n.numberFormat.id))>=0||t.dateFormat&&n.numberFormat.template===t.dateFormat||!1!==t.smartDateParser&&n.numberFormat.template&&function(r){for(var e,t=nr((r=(r=(r=r.toLowerCase()).replace(ar,"")).replace(lr,"")).split(/\W+/));!(e=t()).done;){var n=e.value;if(fr.indexOf(n)<0)return!1}return!0}(n.numberFormat.template))return!0}}var ur=[14,15,16,17,18,19,20,21,22,27,30,36,45,46,47,50,57],ar=/^\[\$-414\]/,lr=/;@$/;var fr=["ss","mm","h","hh","am","pm","d","dd","m","mm","mmm","mmmm","yy","yyyy","e"];function cr(r,e,t){var n=t.getInlineStringValue,o=t.getInlineStringXml,i=t.getStyleId,u=t.styles,a=t.values,l=t.properties,f=t.options;switch(e||(e="n"),e){case"str":r=sr(r,f);break;case"inlineStr":if(void 0===(r=n()))throw new Error('Unsupported "inline string" cell value structure: '.concat(o()));r=sr(r,f);break;case"s":var c=Number(r);if(isNaN(c))throw new Error('Invalid "shared" string index: '.concat(r));if(c>=a.length)throw new Error('An out-of-bounds "shared" string index: '.concat(r));r=sr(r=a[c],f);break;case"b":if("1"===r)r=!0;else{if("0"!==r)throw new Error('Unsupported "boolean" cell value: '.concat(r));r=!1}break;case"z":r=void 0;break;case"e":r=function(r){switch(r){case 0:return"#NULL!";case 7:return"#DIV/0!";case 15:return"#VALUE!";case 23:return"#REF!";case 29:return"#NAME?";case 36:return"#NUM!";case 42:return"#N/A";case 43:return"#GETTING_DATA";default:return"#ERROR_".concat(r)}}(r);break;case"d":if(void 0===r)break;var s=new Date(r);if(isNaN(s.valueOf()))throw new Error('Unsupported "date" cell value: '.concat(r));r=s;break;case"n":if(void 0===r)break;r=ir(i(),u,f)?tr(r=pr(r),l):(f.parseNumber||pr)(r);break;default:throw new TypeError("Cell type not supported: ".concat(e))}return void 0===r&&(r=null),r}function sr(r,e){return!1!==e.trim&&(r=r.trim()),""===r&&(r=void 0),r}function pr(r){var e=Number(r);if(isNaN(e))throw new Error('Invalid "numeric" cell value: '.concat(r));return e}var yr=["","A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T","U","V","W","X","Y","Z"];function mr(r){for(var e=0,t=0;t<r.length;)e*=26,e+=yr.indexOf(r[t]),t++;return e}function br(r){return r=r.split(/(\d+)/),[parseInt(r[1]),mr(r[0].trim())]}function vr(r,e,t,n,o,i,u){var a,l=br(r.getAttribute("r")),f=function(r,e){return R(e,"v")}(0,r),c=f&&f.textContent;return r.hasAttribute("t")&&(a=r.getAttribute("t")),{row:l[0],column:l[1],value:cr(c,a,{getInlineStringValue:function(){return function(r,e){if(e.firstChild&&"is"===q(e.firstChild)&&e.firstChild.firstChild&&"t"===q(e.firstChild.firstChild))return e.firstChild.firstChild.textContent}(0,r)},getInlineStringXml:function(){return X(r)},getStyleId:function(){return r.getAttribute("s")},styles:o,values:n,properties:i,options:u})}}function dr(r,e,t,n,o,i){var u=function(r){var e=R(r.documentElement,"sheetData"),t=[];return B(e,"row",(function(r){B(r,"c",(function(r){t.push(r)}))})),t}(r);return 0===u.length?[]:u.map((function(r){return vr(r,0,0,t,n,o,i)}))}function hr(r,e){return function(r){if(Array.isArray(r))return r}(r)||function(r,e){var t=null==r?null:"undefined"!=typeof Symbol&&r[Symbol.iterator]||r["@@iterator"];if(null!=t){var n,o,i,u,a=[],l=!0,f=!1;try{if(i=(t=t.call(r)).next,0===e){if(Object(t)!==t)return;l=!1}else for(;!(l=(n=i.call(t)).done)&&(a.push(n.value),a.length!==e);l=!0);}catch(r){f=!0,o=r}finally{try{if(!l&&null!=t.return&&(u=t.return(),Object(u)!==u))return}finally{if(f)throw o}}return a}}(r,e)||function(r,e){if(!r)return;if("string"==typeof r)return gr(r,e);var t=Object.prototype.toString.call(r).slice(8,-1);"Object"===t&&r.constructor&&(t=r.constructor.name);if("Map"===t||"Set"===t)return Array.from(r);if("Arguments"===t||/^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t))return gr(r,e)}(r,e)||function(){throw new TypeError("Invalid attempt to destructure non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method.")}()}function gr(r,e){(null==e||e>r.length)&&(e=r.length);for(var t=0,n=new Array(e);t<e;t++)n[t]=r[t];return n}function wr(r){var e=function(r){var e=R(r.documentElement,"dimension");if(e)return e.getAttribute("ref")}(r);if(e)return 1===(e=e.split(":").map(br).map((function(r){var e=hr(r,2);return{row:e[0],column:e[1]}}))).length&&(e=[e[0],e[0]]),e}function Or(r,e){var t="undefined"!=typeof Symbol&&r[Symbol.iterator]||r["@@iterator"];if(t)return(t=t.call(r)).next.bind(t);if(Array.isArray(r)||(t=function(r,e){if(!r)return;if("string"==typeof r)return Sr(r,e);var t=Object.prototype.toString.call(r).slice(8,-1);"Object"===t&&r.constructor&&(t=r.constructor.name);if("Map"===t||"Set"===t)return Array.from(r);if("Arguments"===t||/^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t))return Sr(r,e)}(r))||e&&r&&"number"==typeof r.length){t&&(r=t);var n=0;return function(){return n>=r.length?{done:!0}:{done:!1,value:r[n++]}}}throw new TypeError("Invalid attempt to iterate non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method.")}function Sr(r,e){(null==e||e>r.length)&&(e=r.length);for(var t=0,n=new Array(e);t<e;t++)n[t]=r[t];return n}function jr(r,e){var t="undefined"!=typeof Symbol&&r[Symbol.iterator]||r["@@iterator"];if(t)return(t=t.call(r)).next.bind(t);if(Array.isArray(r)||(t=function(r,e){if(!r)return;if("string"==typeof r)return Pr(r,e);var t=Object.prototype.toString.call(r).slice(8,-1);"Object"===t&&r.constructor&&(t=r.constructor.name);if("Map"===t||"Set"===t)return Array.from(r);if("Arguments"===t||/^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t))return Pr(r,e)}(r))||e&&r&&"number"==typeof r.length){t&&(r=t);var n=0;return function(){return n>=r.length?{done:!0}:{done:!1,value:r[n++]}}}throw new TypeError("Invalid attempt to iterate non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method.")}function Pr(r,e){(null==e||e>r.length)&&(e=r.length);for(var t=0,n=new Array(e);t<e;t++)n[t]=r[t];return n}function Er(r,e){return function(r){if(Array.isArray(r))return r}(r)||function(r,e){var t=null==r?null:"undefined"!=typeof Symbol&&r[Symbol.iterator]||r["@@iterator"];if(null!=t){var n,o,i,u,a=[],l=!0,f=!1;try{if(i=(t=t.call(r)).next,0===e){if(Object(t)!==t)return;l=!1}else for(;!(l=(n=i.call(t)).done)&&(a.push(n.value),a.length!==e);l=!0);}catch(r){f=!0,o=r}finally{try{if(!l&&null!=t.return&&(u=t.return(),Object(u)!==u))return}finally{if(f)throw o}}return a}}(r,e)||Ar(r,e)||function(){throw new TypeError("Invalid attempt to destructure non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method.")}()}function Ar(r,e){if(r){if("string"==typeof r)return Cr(r,e);var t=Object.prototype.toString.call(r).slice(8,-1);return"Object"===t&&r.constructor&&(t=r.constructor.name),"Map"===t||"Set"===t?Array.from(r):"Arguments"===t||/^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t)?Cr(r,e):void 0}}function Cr(r,e){(null==e||e>r.length)&&(e=r.length);for(var t=0,n=new Array(e);t<e;t++)n[t]=r[t];return n}function xr(r,e){var t=r.dimensions,n=r.cells;if(0===n.length)return[];var o=Er(t,2);o[0];for(var i=o[1],u=i.column,a=i.row,l=new Array(a),f=0;f<a;){l[f]=new Array(u);for(var c=0;c<u;)l[f][c]=null,c++;f++}for(var s,p=function(r,e){var t="undefined"!=typeof Symbol&&r[Symbol.iterator]||r["@@iterator"];if(t)return(t=t.call(r)).next.bind(t);if(Array.isArray(r)||(t=Ar(r))||e&&r&&"number"==typeof r.length){t&&(r=t);var n=0;return function(){return n>=r.length?{done:!0}:{done:!1,value:r[n++]}}}throw new TypeError("Invalid attempt to iterate non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method.")}(n);!(s=p()).done;){var y=s.value,m=y.row-1,b=y.column-1;b<u&&m<a&&(l[m][b]=y.value)}var v=e.rowMap;if(v)for(var d=0;d<l.length;)v[d]=d,d++;return l=function(r){for(var e=arguments.length>1&&void 0!==arguments[1]?arguments[1]:{},t=e.rowIndexMap,n=e.accessor,o=void 0===n?function(r){return r}:n,i=e.onlyTrimAtTheEnd,u=r.length-1;u>=0;){for(var a,l=!0,f=Or(r[u]);!(a=f()).done;)if(null!==o(a.value)){l=!1;break}if(l)r.splice(u,1),t&&t.splice(u,1);else if(i)break;u--}return r}(function(r){for(var e=arguments.length>1&&void 0!==arguments[1]?arguments[1]:{},t=e.accessor,n=void 0===t?function(r){return r}:t,o=e.onlyTrimAtTheEnd,i=r[0].length-1;i>=0;){for(var u,a=!0,l=jr(r);!(u=l()).done;)if(null!==n(u.value[i])){a=!1;break}if(a)for(var f=0;f<r.length;)r[f].splice(i,1),f++;else if(o)break;i--}return r}(l,{onlyTrimAtTheEnd:!0}),{onlyTrimAtTheEnd:!0,rowIndexMap:v}),e.transformData&&(l=e.transformData(l)),l}function Ir(r){return Ir="function"==typeof Symbol&&"symbol"==typeof Symbol.iterator?function(r){return typeof r}:function(r){return r&&"function"==typeof Symbol&&r.constructor===Symbol&&r!==Symbol.prototype?"symbol":typeof r},Ir(r)}function Nr(r,e){var t="undefined"!=typeof Symbol&&r[Symbol.iterator]||r["@@iterator"];if(t)return(t=t.call(r)).next.bind(t);if(Array.isArray(r)||(t=function(r,e){if(!r)return;if("string"==typeof r)return kr(r,e);var t=Object.prototype.toString.call(r).slice(8,-1);"Object"===t&&r.constructor&&(t=r.constructor.name);if("Map"===t||"Set"===t)return Array.from(r);if("Arguments"===t||/^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t))return kr(r,e)}(r))||e&&r&&"number"==typeof r.length){t&&(r=t);var n=0;return function(){return n>=r.length?{done:!0}:{done:!1,value:r[n++]}}}throw new TypeError("Invalid attempt to iterate non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method.")}function kr(r,e){(null==e||e>r.length)&&(e=r.length);for(var t=0,n=new Array(e);t<e;t++)n[t]=r[t];return n}function Tr(r,e){var t=Object.keys(r);if(Object.getOwnPropertySymbols){var n=Object.getOwnPropertySymbols(r);e&&(n=n.filter((function(e){return Object.getOwnPropertyDescriptor(r,e).enumerable}))),t.push.apply(t,n)}return t}function Dr(r){for(var e=1;e<arguments.length;e++){var t=null!=arguments[e]?arguments[e]:{};e%2?Tr(Object(t),!0).forEach((function(e){Fr(r,e,t[e])})):Object.getOwnPropertyDescriptors?Object.defineProperties(r,Object.getOwnPropertyDescriptors(t)):Tr(Object(t)).forEach((function(e){Object.defineProperty(r,e,Object.getOwnPropertyDescriptor(t,e))}))}return r}function Fr(r,e,t){return(e=function(r){var e=function(r,e){if("object"!==Ir(r)||null===r)return r;var t=r[Symbol.toPrimitive];if(void 0!==t){var n=t.call(r,e||"default");if("object"!==Ir(n))return n;throw new TypeError("@@toPrimitive must return a primitive value.")}return("string"===e?String:Number)(r)}(r,"string");return"symbol"===Ir(e)?e:String(e)}(e))in r?Object.defineProperty(r,e,{value:t,enumerable:!0,configurable:!0,writable:!0}):r[e]=t,r}function Vr(r,e){var t=arguments.length>2&&void 0!==arguments[2]?arguments[2]:{};t.sheet||(t=Dr({sheet:1},t));var n=function(e){if(!r[e])throw new Error('"'.concat(e,'" file not found inside the *.xlsx file zip archive'));return r[e]},o=Y(n("xl/_rels/workbook.xml.rels"),e),i=o.sharedStrings?function(r,e){return r?z(e.createDocument(r)):[]}(n(o.sharedStrings),e):[],u=o.styles?Z(n(o.styles),e):{},a=G(n("xl/workbook.xml"),e);if(t.getSheets)return a.sheets.map((function(r){return{name:r.name}}));var l=function(r,e){if("number"==typeof r){var t=e[r-1];return t&&t.relationId}for(var n,o=Nr(e);!(n=o()).done;){var i=n.value;if(i.name===r)return i.relationId}}(t.sheet,a.sheets);if(!l||!o.sheets[l])throw function(r,e){var t=e&&e.map((function(r,e){return'"'.concat(r.name,'" (#').concat(e+1,")")})).join(", ");return new Error("Sheet ".concat("number"==typeof r?"#"+r:'"'+r+'"'," not found in the *.xlsx file.").concat(e?" Available sheets: "+t+".":""))}(t.sheet,a.sheets);var f=function(r,e,t,n,o,i){var u=e.createDocument(r),a=dr(u,0,t,n,o,i),l=wr(u)||function(r){var e=function(r,e){return r-e},t=r.map((function(r){return r.row})).sort(e),n=r.map((function(r){return r.column})).sort(e),o=t[0],i=t[t.length-1];return[{row:o,column:n[0]},{row:i,column:n[n.length-1]}]}(a);return{cells:a,dimensions:l}}(n(o.sheets[l]),e,i,u,a,t),c=xr(f,t=Dr({rowMap:[]},t));return t.properties?{data:c,properties:a}:c}function _r(r){return _r="function"==typeof Symbol&&"symbol"==typeof Symbol.iterator?function(r){return typeof r}:function(r){return r&&"function"==typeof Symbol&&r.constructor===Symbol&&r!==Symbol.prototype?"symbol":typeof r},_r(r)}function Mr(r,e){for(var t=0;t<e.length;t++){var n=e[t];n.enumerable=n.enumerable||!1,n.configurable=!0,"value"in n&&(n.writable=!0),Object.defineProperty(r,(o=n.key,i=void 0,i=function(r,e){if("object"!==_r(r)||null===r)return r;var t=r[Symbol.toPrimitive];if(void 0!==t){var n=t.call(r,e||"default");if("object"!==_r(n))return n;throw new TypeError("@@toPrimitive must return a primitive value.")}return("string"===e?String:Number)(r)}(o,"string"),"symbol"===_r(i)?i:String(i)),n)}var o,i}function Ur(r){var e=Br();return function(){var t,n=qr(r);if(e){var o=qr(this).constructor;t=Reflect.construct(n,arguments,o)}else t=n.apply(this,arguments);return function(r,e){if(e&&("object"===_r(e)||"function"==typeof e))return e;if(void 0!==e)throw new TypeError("Derived constructors may only return object or undefined");return function(r){if(void 0===r)throw new ReferenceError("this hasn't been initialised - super() hasn't been called");return r}(r)}(this,t)}}function Rr(r){var e="function"==typeof Map?new Map:void 0;return Rr=function(r){if(null===r||(t=r,-1===Function.toString.call(t).indexOf("[native code]")))return r;var t;if("function"!=typeof r)throw new TypeError("Super expression must either be null or a function");if(void 0!==e){if(e.has(r))return e.get(r);e.set(r,n)}function n(){return $r(r,arguments,qr(this).constructor)}return n.prototype=Object.create(r.prototype,{constructor:{value:n,enumerable:!1,writable:!0,configurable:!0}}),Lr(n,r)},Rr(r)}function $r(r,e,t){return $r=Br()?Reflect.construct.bind():function(r,e,t){var n=[null];n.push.apply(n,e);var o=new(Function.bind.apply(r,n));return t&&Lr(o,t.prototype),o},$r.apply(null,arguments)}function Br(){if("undefined"==typeof Reflect||!Reflect.construct)return!1;if(Reflect.construct.sham)return!1;if("function"==typeof Proxy)return!0;try{return Boolean.prototype.valueOf.call(Reflect.construct(Boolean,[],(function(){}))),!0}catch(r){return!1}}function Lr(r,e){return Lr=Object.setPrototypeOf?Object.setPrototypeOf.bind():function(r,e){return r.__proto__=e,r},Lr(r,e)}function qr(r){return qr=Object.setPrototypeOf?Object.getPrototypeOf.bind():function(r){return r.__proto__||Object.getPrototypeOf(r)},qr(r)}var Xr=function(r){!function(r,e){if("function"!=typeof e&&null!==e)throw new TypeError("Super expression must either be null or a function");r.prototype=Object.create(e&&e.prototype,{constructor:{value:r,writable:!0,configurable:!0}}),Object.defineProperty(r,"prototype",{writable:!1}),e&&Lr(r,e)}(i,r);var e,t,n,o=Ur(i);function i(r){var e;return function(r,e){if(!(r instanceof e))throw new TypeError("Cannot call a class as a function")}(this,i),(e=o.call(this,"invalid")).reason=r,e}return e=i,t&&Mr(e.prototype,t),n&&Mr(e,n),Object.defineProperty(e,"prototype",{writable:!1}),e}(Rr(Error));function zr(r){if("string"==typeof r){var e=r;if(r=Number(r),String(r)!==e)throw new Xr("not_a_number")}if("number"!=typeof r)throw new Xr("not_a_number");if(isNaN(r))throw new Xr("invalid_number");if(!isFinite(r))throw new Xr("out_of_bounds");return r}function Gr(r){if("string"==typeof r)return r;if("number"==typeof r){if(isNaN(r))throw new Xr("invalid_number");if(!isFinite(r))throw new Xr("out_of_bounds");return String(r)}throw new Xr("not_a_string")}function Yr(r){if("boolean"==typeof r)return r;throw new Xr("not_a_boolean")}function Wr(r,e){return function(r){if(Array.isArray(r))return r}(r)||function(r,e){var t=null==r?null:"undefined"!=typeof Symbol&&r[Symbol.iterator]||r["@@iterator"];if(null!=t){var n,o,i,u,a=[],l=!0,f=!1;try{if(i=(t=t.call(r)).next,0===e){if(Object(t)!==t)return;l=!1}else for(;!(l=(n=i.call(t)).done)&&(a.push(n.value),a.length!==e);l=!0);}catch(r){f=!0,o=r}finally{try{if(!l&&null!=t.return&&(u=t.return(),Object(u)!==u))return}finally{if(f)throw o}}return a}}(r,e)||Jr(r,e)||function(){throw new TypeError("Invalid attempt to destructure non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method.")}()}function Hr(r){return Hr="function"==typeof Symbol&&"symbol"==typeof Symbol.iterator?function(r){return typeof r}:function(r){return r&&"function"==typeof Symbol&&r.constructor===Symbol&&r!==Symbol.prototype?"symbol":typeof r},Hr(r)}function Jr(r,e){if(r){if("string"==typeof r)return Kr(r,e);var t=Object.prototype.toString.call(r).slice(8,-1);return"Object"===t&&r.constructor&&(t=r.constructor.name),"Map"===t||"Set"===t?Array.from(r):"Arguments"===t||/^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t)?Kr(r,e):void 0}}function Kr(r,e){(null==e||e>r.length)&&(e=r.length);for(var t=0,n=new Array(e);t<e;t++)n[t]=r[t];return n}function Qr(r,e){var t=Object.keys(r);if(Object.getOwnPropertySymbols){var n=Object.getOwnPropertySymbols(r);e&&(n=n.filter((function(e){return Object.getOwnPropertyDescriptor(r,e).enumerable}))),t.push.apply(t,n)}return t}function Zr(r){for(var e=1;e<arguments.length;e++){var t=null!=arguments[e]?arguments[e]:{};e%2?Qr(Object(t),!0).forEach((function(e){re(r,e,t[e])})):Object.getOwnPropertyDescriptors?Object.defineProperties(r,Object.getOwnPropertyDescriptors(t)):Qr(Object(t)).forEach((function(e){Object.defineProperty(r,e,Object.getOwnPropertyDescriptor(t,e))}))}return r}function re(r,e,t){return(e=function(r){var e=function(r,e){if("object"!==Hr(r)||null===r)return r;var t=r[Symbol.toPrimitive];if(void 0!==t){var n=t.call(r,e||"default");if("object"!==Hr(n))return n;throw new TypeError("@@toPrimitive must return a primitive value.")}return("string"===e?String:Number)(r)}(r,"string");return"symbol"===Hr(e)?e:String(e)}(e))in r?Object.defineProperty(r,e,{value:t,enumerable:!0,configurable:!0,writable:!0}):r[e]=t,r}var ee={schemaPropertyValueForMissingColumn:void 0,schemaPropertyValueForUndefinedCellValue:void 0,schemaPropertyValueForNullCellValue:null,schemaPropertyShouldSkipRequiredValidationForMissingColumn:function(){return!1},getEmptyObjectValue:function(){return null},getEmptyArrayValue:function(){return null},isColumnOriented:!1,arrayValueSeparator:","};function te(r,e,t){var n=t=t?Zr(Zr({},ee),t):ee,o=n.isColumnOriented,i=n.rowIndexMap;!function(r){for(var e=0,t=Object.keys(r);e<t.length;e++){var n=t[e];if(!r[n].prop)throw new Error('"prop" not defined for schema entry "'.concat(n,'".'))}}(e),o&&(r=ae(r));for(var u=r[0],a=[],l=[],f=1;f<r.length;f++){var c=ne(e,r[f],f,void 0,u,l,t);a.push(c)}if(i)for(var s,p=function(r,e){var t="undefined"!=typeof Symbol&&r[Symbol.iterator]||r["@@iterator"];if(t)return(t=t.call(r)).next.bind(t);if(Array.isArray(r)||(t=Jr(r))||e&&r&&"number"==typeof r.length){t&&(r=t);var n=0;return function(){return n>=r.length?{done:!0}:{done:!1,value:r[n++]}}}throw new TypeError("Invalid attempt to iterate non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method.")}(l);!(s=p()).done;){var y=s.value;y.row=i[y.row-1]+1}return{rows:a,errors:l}}function ne(r,e,t,n,o,i,u){for(var a={},l=!0,f=function(e){var n=e.column,o=e.value,i=e.error,u=e.reason,a={error:i,row:t+1,column:n,value:o};return u&&(a.reason=u),r[n].type&&(a.type=r[n].type),a},c=[],s=function(){var s,m,b,v,d=y[p],h=r[d],g="object"===Hr(h.type)&&!Array.isArray(h.type),w="".concat(n||"",".").concat(h.prop),O=o.indexOf(d),S=O<0;if(S||(s=e[O]),g)m=ne(h.type,e,t,w,o,i,u);else if(S)m=u.schemaPropertyValueForMissingColumn;else if(void 0===s)m=u.schemaPropertyValueForUndefinedCellValue;else if(null===s)m=u.schemaPropertyValueForNullCellValue;else if(Array.isArray(h.type)){var j=function(r,e){var t=[],n=0;for(;n<r.length;){var o=Wr(ue(r,e,n),2),i=o[0];n+=o[1]+e.length,t.push(i.trim())}return t}(s,u.arrayValueSeparator).map((function(r){if(!b){var e=oe(r,h,u);return e.error&&(m=r,b=e.error,v=e.reason),e.value}}));if(!b){var P=j.every(le);m=P?u.getEmptyArrayValue(j,{path:w}):j}}else{var E=oe(s,h,u);b=E.error,v=E.reason,m=b?s:E.value}!b&&le(m)&&h.required&&c.push({column:d,value:m,isMissingColumn:S}),b?i.push(f({column:d,value:m,error:b,reason:v})):(l&&!le(m)&&(l=!1),void 0!==m&&(a[h.prop]=m))},p=0,y=Object.keys(r);p<y.length;p++)s();if(l)return u.getEmptyObjectValue(a,{path:n});for(var m=0,b=c;m<b.length;m++){var v=b[m],d=v.column,h=v.value;if(!(v.isMissingColumn&&u.schemaPropertyShouldSkipRequiredValidationForMissingColumn(d,{object:a}))){var g=r[d].required;("boolean"==typeof g?g:g(a))&&i.push(f({column:d,value:h,error:"required"}))}}return a}function oe(r,e,t){if(null===r)return{value:null};var n;if(n=e.parse?ie(r,e.parse):e.type?function(r,e,t){switch(e){case String:return ie(r,Gr);case Number:return ie(r,zr);case Date:return ie(r,(function(r){return function(r,e){var t=e.properties;if(r instanceof Date){if(isNaN(r.valueOf()))throw new Xr("out_of_bounds");return r}if("number"==typeof r){if(isNaN(r))throw new Xr("invalid_number");if(!isFinite(r))throw new Xr("out_of_bounds");var n=tr(r,t);if(isNaN(n.valueOf()))throw new Xr("out_of_bounds");return n}throw new Xr("not_a_date")}(r,{properties:t.properties})}));case Boolean:return ie(r,Yr);default:if("function"==typeof e)return ie(r,e);throw new Error("Unsupported schema type: ".concat(e&&e.name||e))}}(r,Array.isArray(e.type)?e.type[0]:e.type,t):{value:r},n.error)return n;if(null!==n.value){if(e.oneOf&&e.oneOf.indexOf(n.value)<0)return{error:"invalid",reason:"unknown"};if(e.validate)try{e.validate(n.value)}catch(r){return{error:r.message}}}return n}function ie(r,e){try{var t=e(r);return void 0===t?{value:null}:{value:t}}catch(r){var n={error:r.message};return r.reason&&(n.reason=r.reason),n}}function ue(r,e,t){for(var n=0,o="";t+n<r.length;){var i=r[t+n];if(i===e)return[o,n];if('"'===i){var u=ue(r,'"',t+n+1);o+=u[0],n+=1+u[1]+1}else o+=i,n++}return[o,n]}var ae=function(r){return r[0].map((function(e,t){return r.map((function(r){return r[t]}))}))};function le(r){return null==r}function fe(r){return fe="function"==typeof Symbol&&"symbol"==typeof Symbol.iterator?function(r){return typeof r}:function(r){return r&&"function"==typeof Symbol&&r.constructor===Symbol&&r!==Symbol.prototype?"symbol":typeof r},fe(r)}function ce(r,e){var t=Object.keys(r);if(Object.getOwnPropertySymbols){var n=Object.getOwnPropertySymbols(r);e&&(n=n.filter((function(e){return Object.getOwnPropertyDescriptor(r,e).enumerable}))),t.push.apply(t,n)}return t}function se(r){for(var e=1;e<arguments.length;e++){var t=null!=arguments[e]?arguments[e]:{};e%2?ce(Object(t),!0).forEach((function(e){pe(r,e,t[e])})):Object.getOwnPropertyDescriptors?Object.defineProperties(r,Object.getOwnPropertyDescriptors(t)):ce(Object(t)).forEach((function(e){Object.defineProperty(r,e,Object.getOwnPropertyDescriptor(t,e))}))}return r}function pe(r,e,t){return(e=function(r){var e=function(r,e){if("object"!==fe(r)||null===r)return r;var t=r[Symbol.toPrimitive];if(void 0!==t){var n=t.call(r,e||"default");if("object"!==fe(n))return n;throw new TypeError("@@toPrimitive must return a primitive value.")}return("string"===e?String:Number)(r)}(r,"string");return"symbol"===fe(e)?e:String(e)}(e))in r?Object.defineProperty(r,e,{value:t,enumerable:!0,configurable:!0,writable:!0}):r[e]=t,r}function ye(r,e){var t=arguments.length>2&&void 0!==arguments[2]?arguments[2]:{},n=t.includeNullValues,o=t.ignoreEmptyRows,i=t.isColumnOriented,u=t.rowMap,a={schemaPropertyValueForMissingColumn:void 0,schemaPropertyValueForUndefinedCellValue:void 0,schemaPropertyValueForNullCellValue:void 0,schemaPropertyShouldSkipRequiredValidationForMissingColumn:function(r,e){return e.path,!1},getEmptyObjectValue:function(r,e){return e.path?void 0:null},getEmptyArrayValue:function(){return null},arrayValueSeparator:","};n&&(a.schemaPropertyValueForMissingColumn=null,a.schemaPropertyValueForUndefinedCellValue=null,a.schemaPropertyValueForNullCellValue=null,a.getEmptyObjectValue=function(r,e){return e.path,null});var l=te(r,e,se(se({},a),{},{rowIndexMap:u,isColumnOriented:i}));return!1!==o&&(l.rows=l.rows.filter((function(r){return r!==a.getEmptyObjectValue(r,{path:void 0})}))),l}function me(r){return me="function"==typeof Symbol&&"symbol"==typeof Symbol.iterator?function(r){return typeof r}:function(r){return r&&"function"==typeof Symbol&&r.constructor===Symbol&&r!==Symbol.prototype?"symbol":typeof r},me(r)}var be=["schemaPropertyValueForEmptyCell"];function ve(r,e){var t=Object.keys(r);if(Object.getOwnPropertySymbols){var n=Object.getOwnPropertySymbols(r);e&&(n=n.filter((function(e){return Object.getOwnPropertyDescriptor(r,e).enumerable}))),t.push.apply(t,n)}return t}function de(r){for(var e=1;e<arguments.length;e++){var t=null!=arguments[e]?arguments[e]:{};e%2?ve(Object(t),!0).forEach((function(e){he(r,e,t[e])})):Object.getOwnPropertyDescriptors?Object.defineProperties(r,Object.getOwnPropertyDescriptors(t)):ve(Object(t)).forEach((function(e){Object.defineProperty(r,e,Object.getOwnPropertyDescriptor(t,e))}))}return r}function he(r,e,t){return(e=function(r){var e=function(r,e){if("object"!==me(r)||null===r)return r;var t=r[Symbol.toPrimitive];if(void 0!==t){var n=t.call(r,e||"default");if("object"!==me(n))return n;throw new TypeError("@@toPrimitive must return a primitive value.")}return("string"===e?String:Number)(r)}(r,"string");return"symbol"===me(e)?e:String(e)}(e))in r?Object.defineProperty(r,e,{value:t,enumerable:!0,configurable:!0,writable:!0}):r[e]=t,r}function ge(r,e){if(null==r)return{};var t,n,o=function(r,e){if(null==r)return{};var t,n,o={},i=Object.keys(r);for(n=0;n<i.length;n++)t=i[n],e.indexOf(t)>=0||(o[t]=r[t]);return o}(r,e);if(Object.getOwnPropertySymbols){var i=Object.getOwnPropertySymbols(r);for(n=0;n<i.length;n++)t=i[n],e.indexOf(t)>=0||Object.prototype.propertyIsEnumerable.call(r,t)&&(o[t]=r[t])}return o}function we(r){return we="function"==typeof Symbol&&"symbol"==typeof Symbol.iterator?function(r){return typeof r}:function(r){return r&&"function"==typeof Symbol&&r.constructor===Symbol&&r!==Symbol.prototype?"symbol":typeof r},we(r)}function Oe(r){for(var e={},t=0,n=Object.keys(r);t<n.length;t++){var o=n[t],i=r[o],u=void 0;"object"===we(i)&&(i=Object.keys(r[o])[0],u=Oe(r[o][i])),e[o]={prop:i},u&&(e[o].type=u)}return e}function Se(r){return Se="function"==typeof Symbol&&"symbol"==typeof Symbol.iterator?function(r){return typeof r}:function(r){return r&&"function"==typeof Symbol&&r.constructor===Symbol&&r!==Symbol.prototype?"symbol":typeof r},Se(r)}var je=["schema","map"];function Pe(r,e){var t=Object.keys(r);if(Object.getOwnPropertySymbols){var n=Object.getOwnPropertySymbols(r);e&&(n=n.filter((function(e){return Object.getOwnPropertyDescriptor(r,e).enumerable}))),t.push.apply(t,n)}return t}function Ee(r){for(var e=1;e<arguments.length;e++){var t=null!=arguments[e]?arguments[e]:{};e%2?Pe(Object(t),!0).forEach((function(e){Ae(r,e,t[e])})):Object.getOwnPropertyDescriptors?Object.defineProperties(r,Object.getOwnPropertyDescriptors(t)):Pe(Object(t)).forEach((function(e){Object.defineProperty(r,e,Object.getOwnPropertyDescriptor(t,e))}))}return r}function Ae(r,e,t){return(e=function(r){var e=function(r,e){if("object"!==Se(r)||null===r)return r;var t=r[Symbol.toPrimitive];if(void 0!==t){var n=t.call(r,e||"default");if("object"!==Se(n))return n;throw new TypeError("@@toPrimitive must return a primitive value.")}return("string"===e?String:Number)(r)}(r,"string");return"symbol"===Se(e)?e:String(e)}(e))in r?Object.defineProperty(r,e,{value:t,enumerable:!0,configurable:!0,writable:!0}):r[e]=t,r}function Ce(r,e){if(null==r)return{};var t,n,o=function(r,e){if(null==r)return{};var t,n,o={},i=Object.keys(r);for(n=0;n<i.length;n++)t=i[n],e.indexOf(t)>=0||(o[t]=r[t]);return o}(r,e);if(Object.getOwnPropertySymbols){var i=Object.getOwnPropertySymbols(r);for(n=0;n<i.length;n++)t=i[n],e.indexOf(t)>=0||Object.prototype.propertyIsEnumerable.call(r,t)&&(o[t]=r[t])}return o}function xe(r,e,t){var n=t.schema,o=t.map,i=Ce(t,je);!n&&o&&(n=Oe(o));var u=Vr(r,e,Ee(Ee({},i),{},{properties:n||i.properties}));return n?function(r,e,t){var n=arguments.length>3&&void 0!==arguments[3]?arguments[3]:{},o=n.schemaPropertyValueForEmptyCell;return r(e,t,de(de({},ge(n,be)),{},{schemaPropertyValueForNullCellValue:o}))}(ye,u.data,n,Ee(Ee({},i),{},{properties:u.properties})):u}return function(e){var t,n=arguments.length>1&&void 0!==arguments[1]?arguments[1]:{};return(t=e,t instanceof File||t instanceof Blob?t.arrayBuffer().then(U):U(t)).then((function(e){return xe(e,r,n)}))}}));
+
+return module.exports;})();
+// ===== 续传账本：按店铺隔离的 IndexedDB 记录 =====
+// 设计要点：
+// 1. 粒度到「款 + 图片回执 + 草稿 ID」，不是整款。
+// 2. 写前意图：提交前先落盘 submitting，回执不明转 uncertain，绝不自动重发。
+// 3. 失败保留草稿，不删除，方便人工核对与续跑。
+// 4. 状态机与跳过判定是纯函数，可离线单测；IndexedDB 只负责存取。
+
+const LEDGER_DB = 'temuListingLedger';
+const LEDGER_VER = 1;
+const STORE_BATCH = 'batch';
+const STORE_ROW = 'row';
+
+// 款状态
+const ROW_STATE = {
+    pending: 'pending',       // 待处理
+    images: 'images',         // 图片处理中
+    draft: 'draft',           // 草稿已建（可复用 productDraftId）
+    submitting: 'submitting', // 写前意图：请求已发出，回执未知
+    done: 'done',             // 已完成（草稿已存 / 已上架）
+    failed: 'failed',         // 失败，带原因，可重试
+    uncertain: 'uncertain',   // 回执不明，必须人工核对，禁止自动重发
+    skipped: 'skipped'        // 主动跳过（店内已有货号等），不算失败
+};
+
+// ---------- 纯函数：状态机与判定（可离线单测） ----------
+
+// 恢复时遇到 submitting：说明上次请求发出后没拿到回执。
+// 上架动作可能已经成功，绝不能自动重发 → 转 uncertain 等人工核对。
+function recoverState(row) {
+    if (!row) return null;
+    if (row.state === ROW_STATE.submitting) {
+        return Object.assign({}, row, {
+            state: ROW_STATE.uncertain,
+            reason: row.reason || '上次提交没有收到回执，已停止自动重发，请到平台核对后再决定',
+            updatedAt: Date.now()
+        });
+    }
+    return row;
+}
+
+// 这一款本次要不要处理。返回 { run:boolean, why:string }
+function decideRun(row, action) {
+    const r = recoverState(row);
+    if (!r) return { run: true, why: '首次处理' };
+    if (r.state === ROW_STATE.done) {
+        // 已完成且动作一致 → 跳过；动作不一致（上架 vs 存草稿）仍要处理
+        if (!r.action || r.action === action) return { run: false, why: '上次已完成' };
+        return { run: true, why: '上次动作是' + (r.action === 'submit' ? '上架' : '存草稿') + '，本次不同' };
+    }
+    if (r.state === ROW_STATE.uncertain) {
+        return { run: false, why: '回执不明，需人工核对' };
+    }
+    if (r.state === ROW_STATE.skipped) {
+        return { run: false, why: r.reason || '已跳过' };
+    }
+    // pending / images / draft / failed → 可以继续跑
+    return { run: true, why: r.state === ROW_STATE.failed ? '上次失败，重试' : '续跑' };
+}
+
+// 是否复用已有草稿（避免重复建草稿）
+function reusableDraftId(row) {
+    if (!row) return '';
+    const s = recoverState(row).state;
+    if (s === ROW_STATE.draft || s === ROW_STATE.failed) return row.draftId ? String(row.draftId) : '';
+    return '';
+}
+
+// 逐图回执：返回这一张是否已确认（用于统计与断点定位）
+function imageDone(row, seq) {
+    if (!row || !Array.isArray(row.images)) return false;
+    const hit = row.images.find(x => Number(x.seq) === Number(seq));
+    return !!(hit && hit.url);
+}
+
+// 写前意图：提交前调用。落盘成功才允许发请求。
+function buildIntent(row, action, draftId) {
+    return Object.assign({}, row, {
+        state: ROW_STATE.submitting,
+        action: action,
+        draftId: draftId || row.draftId || '',
+        intentAt: Date.now(),
+        updatedAt: Date.now(),
+        reason: ''
+    });
+}
+
+function buildDone(row, action, note) {
+    return Object.assign({}, row, {
+        state: ROW_STATE.done,
+        action: action,
+        reason: note || (action === 'submit' ? '上架成功' : '草稿已保存'),
+        updatedAt: Date.now()
+    });
+}
+
+function buildFailed(row, reason, keepDraft) {
+    return Object.assign({}, row, {
+        state: ROW_STATE.failed,
+        reason: String(reason || '未知错误'),
+        // 失败保留草稿，续跑时复用；keepDraft=false 时清掉草稿号
+        draftId: keepDraft === false ? '' : (row.draftId || ''),
+        updatedAt: Date.now()
+    });
+}
+
+// 统计：成功/失败/待核对/剩余，四个数字互不重叠
+function summarize(rows) {
+    const out = { total: 0, done: 0, failed: 0, uncertain: 0, pending: 0, skipped: 0 };
+    (rows || []).forEach(r => {
+        out.total++;
+        const s = recoverState(r).state;
+        if (s === ROW_STATE.done) out.done++;
+        else if (s === ROW_STATE.failed) out.failed++;
+        else if (s === ROW_STATE.uncertain) out.uncertain++;
+        else if (s === ROW_STATE.skipped) out.skipped++;
+        else out.pending++;
+    });
+    out.pending = out.total - out.done - out.failed - out.uncertain - out.skipped;
+    return out;
+}
+
+// 需要重跑的款（失败 + 未完成），不含待核对与已跳过。
+// 动作不同（上架 vs 存草稿）时，已完成的款也要重跑，判定统一交给 decideRun。
+function retryableRows(rows, action) {
+    return (rows || []).filter(r => {
+        const s = recoverState(r).state;
+        if (s === ROW_STATE.uncertain || s === ROW_STATE.skipped) return false;
+        return decideRun(r, action).run;
+    });
+}
+
+// 批次指纹：同一个表格 + 同一个文件夹 → 同一批
+function batchKeyOf(excelFile, folderName) {
+    const f = excelFile || {};
+    const raw = [f.name || '', f.size || 0, f.lastModified || 0, folderName || ''].join('|');
+    // 简单稳定哈希（FNV-1a），不依赖异步 crypto，够用且可复现
+    let h = 2166136261;
+    for (let i = 0; i < raw.length; i++) {
+        h ^= raw.charCodeAt(i);
+        h = Math.imul(h, 16777619) >>> 0;
+    }
+    return 'b' + h.toString(36);
+}
+
+// ---------- IndexedDB 存取 ----------
+
+function openLedger() {
+    return new Promise((resolve, reject) => {
+        const req = indexedDB.open(LEDGER_DB, LEDGER_VER);
+        req.onupgradeneeded = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains(STORE_BATCH)) {
+                db.createObjectStore(STORE_BATCH, { keyPath: 'id' });
+            }
+            if (!db.objectStoreNames.contains(STORE_ROW)) {
+                const st = db.createObjectStore(STORE_ROW, { keyPath: 'id' });
+                st.createIndex('byBatch', 'batchId', { unique: false });
+            }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error || new Error('打开本地记录库失败'));
+    });
+}
+
+const rowId = (mallId, batchKey, huohao) => mallId + '|' + batchKey + '|' + huohao;
+const batchId = (mallId, batchKey) => mallId + '|' + batchKey;
+
+function tx(db, stores, mode, fn) {
+    return new Promise((resolve, reject) => {
+        const t = db.transaction(stores, mode);
+        let result;
+        t.oncomplete = () => resolve(result);
+        t.onerror = () => reject(t.error || new Error('本地记录写入失败'));
+        t.onabort = () => reject(t.error || new Error('本地记录写入被中止'));
+        result = fn(t);
+    });
+}
+
+function reqP(request) {
+    return new Promise((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+    });
+}
+
+// 建立或复用一个批次。已存在则不覆盖 rows，保留原有进度。
+async function ensureBatch(db, mallId, batchKey, meta) {
+    const id = batchId(mallId, batchKey);
+    const exist = await tx(db, [STORE_BATCH], 'readonly', t => reqP(t.objectStore(STORE_BATCH).get(id)));
+    const now = Date.now();
+    const batch = exist
+        ? Object.assign({}, exist, { mode: meta.mode, action: meta.action, updatedAt: now })
+        : {
+            id, mallId, batchKey,
+            excelName: meta.excelName || '',
+            folderName: meta.folderName || '',
+            mode: meta.mode || '',
+            action: meta.action || 'save',
+            total: 0,
+            createdAt: now, updatedAt: now
+        };
+    await tx(db, [STORE_BATCH], 'readwrite', t => { t.objectStore(STORE_BATCH).put(batch); });
+    return batch;
+}
+
+async function loadRows(db, mallId, batchKey) {
+    const bid = batchId(mallId, batchKey);
+    const all = await tx(db, [STORE_ROW], 'readonly', t =>
+        reqP(t.objectStore(STORE_ROW).index('byBatch').getAll(bid)));
+    return (all || []).sort((a, b) => (a.order || 0) - (b.order || 0));
+}
+
+async function getRow(db, mallId, batchKey, huohao) {
+    const id = rowId(mallId, batchKey, huohao);
+    const r = await tx(db, [STORE_ROW], 'readonly', t => reqP(t.objectStore(STORE_ROW).get(id)));
+    return r || null;
+}
+
+async function putRow(db, row) {
+    row.id = rowId(row.mallId, row.batchKey, row.huohao);
+    row.batchId = batchId(row.mallId, row.batchKey);
+    await tx(db, [STORE_ROW], 'readwrite', t => { t.objectStore(STORE_ROW).put(row); });
+    return row;
+}
+
+// 首次登记本批全部款（不覆盖已有记录）
+async function registerRows(db, mallId, batchKey, items) {
+    const existing = await loadRows(db, mallId, batchKey);
+    const have = new Set(existing.map(r => String(r.huohao)));
+    let order = existing.length;
+    for (const it of items) {
+        if (have.has(String(it.huohao))) continue;
+        await putRow(db, {
+            mallId, batchKey,
+            huohao: String(it.huohao),
+            huohaoNew: String(it.huohaoNew || it.huohao),
+            folder: it.folder || '',
+            title: it.title || '',
+            order: order++,
+            state: ROW_STATE.pending,
+            reason: '',
+            action: '',
+            draftId: '',
+            images: [],
+            createdAt: Date.now(),
+            updatedAt: Date.now()
+        });
+    }
+    const rows = await loadRows(db, mallId, batchKey);
+    await tx(db, [STORE_BATCH], 'readwrite', t => {
+        const st = t.objectStore(STORE_BATCH);
+        const g = st.get(batchId(mallId, batchKey));
+        g.onsuccess = () => {
+            const b = g.result;
+            if (b) { b.total = rows.length; b.updatedAt = Date.now(); st.put(b); }
+        };
+    });
+    return rows;
+}
+
+async function listBatches(db, mallId) {
+    const all = await tx(db, [STORE_BATCH], 'readonly', t => reqP(t.objectStore(STORE_BATCH).getAll()));
+    return (all || []).filter(b => String(b.mallId) === String(mallId))
+        .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+}
+
+async function dropBatch(db, mallId, batchKey) {
+    const bid = batchId(mallId, batchKey);
+    const rows = await loadRows(db, mallId, batchKey);
+    await tx(db, [STORE_BATCH, STORE_ROW], 'readwrite', t => {
+        const rs = t.objectStore(STORE_ROW);
+        rows.forEach(r => rs.delete(r.id));
+        t.objectStore(STORE_BATCH).delete(bid);
+    });
+}
+
+// 人工确认后：把待核对标成已确认完成（不重发请求）
+function buildConfirmed(row, note) {
+    return Object.assign({}, row, {
+        state: ROW_STATE.done,
+        reason: note || '人工确认已完成',
+        updatedAt: Date.now()
+    });
+}
+
+    // ===== 图片规则 / SKU 配置：统一给界面与执行前校验使用 =====
+    function listingSkus(productModel) {
+        const skcs = productModel && productModel.model && productModel.model.productSkcReqs;
+        return Array.isArray(skcs) && skcs.length === 1 && Array.isArray(skcs[0].productSkuReqs)
+            ? skcs[0].productSkuReqs : [];
+    }
+
+    function listingSpecText(specs) {
+        return (Array.isArray(specs) ? specs : []).map(s => {
+            const name = s.specName || s.specValueName || s.specValue || s.specValueText || '';
+            const parent = s.parentSpecName || '';
+            return name ? (parent ? parent + '：' + name : String(name)) : '';
+        }).filter(Boolean).join(' / ');
+    }
+
+    function listingSkuName(productModel, i) {
+        const sku = listingSkus(productModel)[i] || {};
+        const skc = productModel && productModel.model && productModel.model.productSkcReqs[0];
+        const parts = [listingSpecText(skc && skc.productSkcSpecList), listingSpecText(sku.productSkuSpecList)].filter(Boolean);
+        return parts.length ? parts.join(' / ') : '规格名称未提供（模板第 ' + (i + 1) + ' 个 SKU）';
+    }
+
+    // 从旧逗号配置读取：缺项保持空白，不把第一个 SKU 的价格复制给其他 SKU。
+    function listingSettingsFromModel(p) {
+        const split = v => String(v == null ? '' : v).replace(/，/g, ',').split(',').map(x => x.trim());
+        const images = split(p && p.inputSKUIndex), prices = split(p && p.inputSKUPrice);
+        return {
+            carousel: String(p && p.inputLBTCount != null ? p.inputLBTCount : 5),
+            detail: String(p && p.inputXQTCount != null ? p.inputXQTCount : 5),
+            skus: listingSkus(p).map((_, i) => ({
+                image: images[i] && Number.isInteger(Number(images[i])) && Number(images[i]) > 0
+                    ? String(Number(images[i]) + listingImageOffset(p)) : '',
+                price: prices[i] || ''
+            }))
+        };
+    }
+
+    // 旧模板非正方形图片会把 01 作为素材图，轮播/详情从 02 开始。
+    function listingImageOffset(p) {
+        return (Number(p && p.inputImageWidth) || 1200) === (Number(p && p.inputImageHeight) || 1200) ? 0 : 1;
+    }
+
+    function listingSettingsErrors(p, s) {
+        const errors = [], skus = listingSkus(p);
+        if (!skus.length) return ['先在第 ① 步选择有效模板（只支持一个 SKC，可包含多个 SKU）'];
+        const l = Number(s.carousel), d = Number(s.detail), offset = listingImageOffset(p);
+        if (!Number.isInteger(l) || l < 5 || l > 10) errors.push('轮播图数量请填 5～10 的整数');
+        if (!Number.isInteger(d) || d < 5) errors.push('详情图数量请填至少 5 的整数');
+        if (l > d) errors.push('轮播图数量不能超过详情图数量');
+        if (!Array.isArray(s.skus) || s.skus.length !== skus.length) {
+            errors.push('SKU 设置与模板不一致，请重新选择模板');
+            return errors;
+        }
+        s.skus.forEach((v, i) => {
+            const label = 'SKU ' + (i + 1) + '（' + listingSkuName(p, i) + '）';
+            const n = Number(v.image);
+            if (!Number.isInteger(n) || n < 1 + offset || n > d + offset)
+                errors.push(label + '：请选择第 ' + String(1 + offset).padStart(2, '0') + '～' + String(d + offset).padStart(2, '0') + ' 张图片');
+            if (!/^\d+(?:\.\d{1,2})?$/.test(String(v.price).trim()) || !Number.isFinite(Number(v.price)) || Number(v.price) <= 0)
+                errors.push(label + '：价格请填大于 0 的金额，最多两位小数');
+        });
+        return errors;
+    }
+
+    function listingSettingsToLegacy(p, s) {
+        const offset = listingImageOffset(p);
+        return {
+            inputLBTCount: Number(s.carousel), inputXQTCount: Number(s.detail), inputSKCIndex: 1,
+            inputSKUIndex: s.skus.map(v => Number(v.image) - offset).join(','),
+            inputSKUPrice: s.skus.map(v => String(v.price).trim()).join(',')
+        };
+    }
+
+    // ===== 向导界面：四步 + 统计 + 失败列表 =====
+    // 不重写原有控件，只把它们重新分组、加统计区、换按钮文字。
+    function installWizard(rundata) {
+        const C = {
+            bg: '#f2f2f7', card: '#ffffff', line: '#e5e5ea',
+            text: '#1c1c1e', sub: '#8e8e93', blue: '#007aff', red: '#ff3b30',
+            green: '#34c759', orange: '#ff9500'
+        };
+        const el = (tag, css, text) => {
+            const e = document.createElement(tag);
+            if (css) e.style.cssText = css;
+            if (text != null) e.textContent = text;
+            return e;
+        };
+        const card = (title, hint) => {
+            const box = el('div', 'background:' + C.card + ';border:1px solid ' + C.line + ';border-radius:12px;padding:12px 14px;margin-bottom:10px;');
+            if (title) {
+                box.appendChild(el('div', 'font-size:15px;font-weight:600;color:' + C.text + ';margin-bottom:2px;', title));
+                if (hint) box.appendChild(el('div', 'font-size:12px;color:' + C.sub + ';margin-bottom:8px;', hint));
+            }
+            return box;
+        };
+
+        const box = rundata.container;
+        box.id = 'temuListingWizard';
+        box.style.cssText = 'z-index:99999;position:fixed;top:70px;right:16px;width:430px;max-height:82vh;overflow-y:auto;' +
+            'background:' + C.bg + ';border-radius:16px;padding:14px;box-shadow:0 8px 30px rgba(0,0,0,.18);' +
+            'font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;font-size:13px;color:' + C.text + ';';
+
+        // ---------- 标题栏：按住可拖动，右侧按钮收成抽屉 ----------
+        const head = el('div', 'display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;cursor:move;user-select:none;-webkit-user-select:none;');
+        head.className = 'wz-head';
+        const headLeft = el('div', 'display:flex;align-items:center;gap:6px;min-width:0;');
+        const grip = el('span', 'color:#c7c7cc;font-size:15px;line-height:1;', '⠿');
+        grip.className = 'wz-grip';
+        const titleEl = el('div', 'font-size:16px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;', '批量上架 · ' + (mallName || ''));
+        titleEl.className = 'wz-title';
+        headLeft.appendChild(grip);
+        headLeft.appendChild(titleEl);
+        head.appendChild(headLeft);
+        const btnHide = el('button', 'border:none;background:' + C.bg + ';color:' + C.blue + ';font-size:13px;cursor:pointer;padding:5px 10px;border-radius:8px;flex:0 0 auto;', '收起');
+        btnHide.className = 'wz-hide';
+        head.appendChild(btnHide);
+        box.appendChild(head);
+
+        const body = el('div', '');
+        body.className = 'wz-body';
+        box.appendChild(body);
+
+        // 抽屉样式：收起后贴右边缘变成一条竖把手
+        if (!document.getElementById('temuWizardStyle')) {
+            const st = document.createElement('style');
+            st.id = 'temuWizardStyle';
+            st.textContent =
+                '#temuListingWizard{box-sizing:border-box;max-width:calc(100vw - 24px);}' +
+                '#temuListingWizard input,#temuListingWizard select,#temuListingWizard button{font-family:inherit;box-sizing:border-box;}' +
+                '#temuListingWizard .wz-settings input:not([type=hidden]),#temuListingWizard .wz-settings select{float:none!important;min-width:0!important;max-width:100%!important;}' +
+                '#temuListingWizard input[type=hidden]{display:none!important;}' +
+                '#temuListingWizard .wz-settings label{white-space:normal!important;line-height:1.5;}' +
+                '#temuListingWizard.wz-collapsed{width:38px!important;max-height:none!important;overflow:hidden!important;' +
+                'padding:12px 4px!important;border-radius:12px 0 0 12px!important;right:0!important;left:auto!important;' +
+                'top:50%!important;transform:translateY(-50%);cursor:pointer;box-shadow:-4px 0 16px rgba(0,0,0,.16)!important;}' +
+                '#temuListingWizard.wz-collapsed .wz-body{display:none!important;}' +
+                '#temuListingWizard.wz-collapsed .wz-head{flex-direction:column;gap:10px;margin:0!important;cursor:pointer;}' +
+                '#temuListingWizard.wz-collapsed .wz-title{writing-mode:vertical-rl;letter-spacing:3px;font-size:13px;' +
+                'font-weight:600;max-height:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}' +
+                '#temuListingWizard.wz-collapsed .wz-grip{display:none;}' +
+                '#temuListingWizard.wz-collapsed .wz-hide{writing-mode:vertical-rl;letter-spacing:2px;padding:8px 4px;font-size:12px;background:transparent;}';
+            document.head.appendChild(st);
+        }
+
+        // 收起/展开：用 addEventListener，避免被页面脚本覆盖 onclick
+        const LS_COL = lsKey(mallId, 'wizardCollapsed');
+        const LS_POS = lsKey(mallId, 'wizardPos');
+        const applyCollapsed = (collapsed) => {
+            box.classList.toggle('wz-collapsed', collapsed);
+            btnHide.textContent = collapsed ? '展开' : '收起';
+            if (!collapsed) {
+                // 展开时恢复记住的位置
+                try {
+                    const p = JSON.parse(localStorage.getItem(LS_POS) || 'null');
+                    if (p && isFinite(p.left) && isFinite(p.top)) {
+                        box.style.left = p.left + 'px';
+                        box.style.top = p.top + 'px';
+                        box.style.right = 'auto';
+                        return;
+                    }
+                } catch (e) { /* 位置记录坏了就用默认位置 */ }
+                box.style.right = '16px';
+                box.style.top = '70px';
+                box.style.left = 'auto';
+            }
+            try { localStorage.setItem(LS_COL, collapsed ? '1' : '0'); } catch (e) { /* 存不了就算了 */ }
+        };
+        const toggle = (e) => {
+            if (e) { e.stopPropagation(); e.preventDefault(); }
+            applyCollapsed(!box.classList.contains('wz-collapsed'));
+        };
+        btnHide.addEventListener('click', toggle);
+        // 收起态点整条都能展开
+        box.addEventListener('click', (e) => {
+            if (!box.classList.contains('wz-collapsed')) return;
+            toggle(e);
+        });
+        // 挡掉标题栏拖动，别让点按钮时把面板拖走
+        btnHide.addEventListener('mousedown', (e) => { e.stopPropagation(); });
+        // 初始化：位置恢复和收起恢复都在 applyCollapsed 里做
+        let wantCollapsed = false;
+        try { wantCollapsed = localStorage.getItem(LS_COL) === '1'; } catch (e) { /* 读不了就用默认 */ }
+        applyCollapsed(wantCollapsed);
+
+        // ---------- 拖动 ----------
+        let dragging = false, grabX = 0, grabY = 0;
+        head.addEventListener('mousedown', (e) => {
+            if (e.button !== 0) return;
+            const r = box.getBoundingClientRect();
+            dragging = true;
+            grabX = e.clientX - r.left;
+            grabY = e.clientY - r.top;
+            box.style.left = r.left + 'px';
+            box.style.top = r.top + 'px';
+            box.style.right = 'auto';
+            box.style.opacity = '.92';
+            e.preventDefault();
+        });
+        document.addEventListener('mousemove', (e) => {
+            if (!dragging) return;
+            const w = box.offsetWidth;
+            const maxX = Math.max(0, window.innerWidth - w);
+            const maxY = Math.max(0, window.innerHeight - 44);
+            const x = Math.min(Math.max(0, e.clientX - grabX), maxX);
+            const y = Math.min(Math.max(0, e.clientY - grabY), maxY);
+            box.style.left = x + 'px';
+            box.style.top = y + 'px';
+        });
+        document.addEventListener('mouseup', () => {
+            if (!dragging) return;
+            dragging = false;
+            box.style.opacity = '1';
+            try {
+                localStorage.setItem(LS_POS, JSON.stringify({
+                    left: parseInt(box.style.left, 10) || 0,
+                    top: parseInt(box.style.top, 10) || 0
+                }));
+            } catch (e) { /* 存不了就不记 */ }
+        });
+
+        // 原来的标题行不要了
+        if (rundata.pTitle) rundata.pTitle.style.display = 'none';
+
+        // ---------- 第 1 步 ----------
+        const step1 = card('① 选一个商品模板', '同一品类的款共用一个模板；换品类就换一个。要加新模板：打开一个已上架商品的编辑页，点右上角「存为模板」');
+        step1.appendChild(rundata.divModel);
+        const btnDelModel = el('button', 'border:none;background:transparent;color:' + C.red + ';font-size:12px;cursor:pointer;padding:4px 0;display:none;', '删除这个模板');
+        btnDelModel.onclick = async () => {
+            const id = rundata.selectedModel.value;
+            if (!id) return;
+            const opt = rundata.selectedModel.selectedOptions[0];
+            const name = opt ? opt.textContent : id;
+            if (!confirm('确定删除模板「' + name + '」吗？\n\n删了就找不回来了。正在用它的批次会停住。')) return;
+            try {
+                await productModelDel(mallId, id);
+                await loadProductModel();
+                rundata.selectedModel.innerHTML = '';
+                rundata.selectedModel.appendChild(new Option('--请选择商品模板--', ''));
+                ((productModelListData && productModelListData.productModelList) || []).forEach(item => {
+                    rundata.selectedModel.appendChild(new Option(item.text, item.modelId));
+                });
+                rundata.selectedModel.dispatchEvent(new Event('change', { bubbles: true }));
+                btnDelModel.style.display = 'none';
+            } catch (e) {
+                alert('删除失败：' + (e && e.message ? e.message : e));
+            }
+        };
+        step1.appendChild(btnDelModel);
+        // 选中了模板才显示删除入口
+        rundata.selectedModel.addEventListener('change', () => {
+            btnDelModel.style.display = rundata.selectedModel.value ? 'block' : 'none';
+        });
+        body.appendChild(step1);
+
+        // ---------- 第 2 步 ----------
+        const step2 = card('② 选表格和图片', '表格选「上架表格.xlsx」，图片选装满商品小文件夹的那个大文件夹');
+        // 原生文件框长得像空输入框，前面加一句说明，避免不知道点哪
+        const cap = (text) => el('div', 'font-size:12px;color:' + C.sub + ';margin:8px 0 2px;', text);
+        step2.appendChild(cap('表格文件'));
+        step2.appendChild(rundata.divExcelPath);
+        step2.appendChild(cap('图片文件夹'));
+        step2.appendChild(rundata.divImagePath);
+        step2.appendChild(rundata.divMode);
+        step2.appendChild(rundata.divManaged);
+        [rundata.divExcelPath, rundata.divImagePath, rundata.divMode, rundata.divManaged].forEach(d => {
+            d.style.cssText = 'display:flex;align-items:center;gap:8px;margin:6px 0;clear:both;';
+        });
+        [rundata.inputExcelPath, rundata.inputImagePath].forEach(i => { i.style.float = 'none'; i.style.flex = '0 0 auto'; });
+        [rundata.excelLabel, rundata.imageLabel].forEach(l => { l.style.marginLeft = '0'; l.style.color = C.sub; });
+        rundata.modeLabel.style.color = C.text;
+        rundata.modeLabel.style.fontWeight = '600';
+        rundata.managedLabel.style.color = C.text;
+        body.appendChild(step2);
+
+        // ---------- 第 3 步：固定标签 + 逐规格图片与价格，默认展开 ----------
+        const step3 = card('③ 设置图片和每个规格的价格', '每个 SKU 单独一行。不用写逗号，也不用记第几个价格对应哪个规格。');
+        step3.classList.add('wz-settings');
+        const controlCss = 'display:block;float:none;margin:0;width:100%;min-width:0;max-width:100%;height:36px;padding:6px 8px;' +
+            'border:1px solid ' + C.line + ';border-radius:8px;font-size:13px;line-height:20px;box-sizing:border-box;background:' + C.card + ';color:' + C.text + ';';
+        const smallBtn = text => el('button', 'border:1px solid ' + C.line + ';background:' + C.card + ';color:' + C.blue + ';border-radius:8px;padding:7px 10px;cursor:pointer;font:inherit;', text);
+        const field = (label, input, hint) => {
+            const wrap = el('label', 'display:block;min-width:0;');
+            wrap.appendChild(el('div', 'font-size:12px;font-weight:600;color:' + C.text + ';margin-bottom:5px;', label));
+            input.style.cssText = controlCss;
+            input.setAttribute('aria-label', label);
+            wrap.appendChild(input);
+            if (hint) wrap.appendChild(el('div', 'font-size:11px;line-height:1.5;color:' + C.sub + ';margin-top:4px;', hint));
+            return wrap;
+        };
+        const counts = el('div', 'display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px;');
+        rundata.inputLBTCount.type = rundata.inputXQTCount.type = 'number';
+        rundata.inputLBTCount.min = '5'; rundata.inputLBTCount.max = '10'; rundata.inputLBTCount.step = '1';
+        rundata.inputXQTCount.min = '5'; rundata.inputXQTCount.step = '1';
+        counts.appendChild(field('轮播图：前几张？', rundata.inputLBTCount, '商品顶部的图片，填 5～10'));
+        counts.appendChild(field('详情图：前几张？', rundata.inputXQTCount, '商品下方的图片，至少 5 张'));
+        step3.appendChild(counts);
+        const ruleNote = el('div', 'font-size:12px;line-height:1.6;margin:8px 0;color:' + C.sub + ';');
+        ruleNote.className = 'wz-image-rule';
+        step3.appendChild(ruleNote);
+        // 原 SKC 索引并未用于提交：不再展示这个无效输入。商品主图由轮播首图决定。
+        [rundata.divLBT, rundata.divXQT, rundata.divSKCIndex, rundata.divSKUIndex, rundata.divSKUPrice].forEach(d => { d.style.display = 'none'; });
+        rundata.inputSKCIndex.value = '1';
+        rundata.inputSKUIndex.type = rundata.inputSKUPrice.type = 'hidden';
+        step3.appendChild(rundata.inputSKUIndex);
+        step3.appendChild(rundata.inputSKUPrice);
+        const sample = el('select', controlCss);
+        sample.className = 'wz-preview-product';
+        step3.appendChild(field('预览哪款的图片（仅预览，不改规则）', sample));
+        const previewStatus = el('div', 'font-size:11px;line-height:1.5;color:' + C.sub + ';margin-top:6px;word-break:break-all;');
+        previewStatus.className = 'wz-preview-status';
+        step3.appendChild(previewStatus);
+        const gallery = el('div', 'display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:8px 0;');
+        gallery.className = 'wz-image-gallery';
+        step3.appendChild(gallery);
+        const pickerNote = el('div', 'font-size:12px;color:' + C.blue + ';margin:4px 0;display:none;');
+        step3.appendChild(pickerNote);
+        const skuTitle = el('div', 'font-size:13px;font-weight:700;margin:12px 0 4px;', '每个规格怎么设置');
+        step3.appendChild(skuTitle);
+        step3.appendChild(el('div', 'font-size:11px;color:' + C.sub + ';line-height:1.5;margin-bottom:8px;', '图片编号就是文件名的 01、02…；每款都按相同编号取自己的图。当前一批使用同一模板和这套价格。'));
+        const skuList = el('div', '');
+        skuList.className = 'wz-sku-list';
+        step3.appendChild(skuList);
+        const uniformPrice = el('input', controlCss);
+        uniformPrice.type = 'number'; uniformPrice.min = '0.01'; uniformPrice.step = '0.01'; uniformPrice.placeholder = '所有规格同价时才填';
+        const uniformRow = el('div', 'display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px;margin-top:8px;');
+        const applyPrice = smallBtn('全部用这个价');
+        uniformRow.appendChild(field('统一价格（元，可选）', uniformPrice));
+        uniformRow.appendChild(applyPrice);
+        step3.appendChild(uniformRow);
+        const saveSettings = smallBtn('记住这套图片和价格设置');
+        saveSettings.style.marginTop = '10px';
+        step3.appendChild(saveSettings);
+        const settingsStatus = el('div', 'font-size:12px;line-height:1.5;margin-top:6px;white-space:pre-line;color:' + C.sub + ';');
+        settingsStatus.className = 'wz-settings-status';
+        step3.appendChild(settingsStatus);
+        body.appendChild(step3);
+
+        let skuRows = [], activePicker = -1, previewItems = [], previewFiles = new Map(), previewToken = 0;
+        const drafts = new Map();
+        const ownedUrls = new Set();
+        const urlsBySeq = new Map();
+        const currentSettings = () => ({
+            carousel: rundata.inputLBTCount.value, detail: rundata.inputXQTCount.value,
+            skus: skuRows.map(r => ({ image: r.image.value, price: r.price.value }))
+        });
+        const syncLegacy = () => {
+            const s = currentSettings(), p = rundata.productModel;
+            const v = listingSettingsToLegacy(p, s);
+            rundata.inputSKUIndex.value = v.inputSKUIndex;
+            rundata.inputSKUPrice.value = v.inputSKUPrice;
+            rundata.inputSKCIndex.value = '1';
+            if (p && p.modelId) drafts.set(String(p.modelId), s);
+        };
+        const touched = () => {
+            syncLegacy();
+            settingsStatus.style.color = C.sub;
+            settingsStatus.textContent = '本次已修改。点「记住设置」后，下次选这个模板会自动带出。';
+        };
+        const clearUrls = () => {
+            ownedUrls.forEach(u => URL.revokeObjectURL(u));
+            ownedUrls.clear(); urlsBySeq.clear();
+        };
+        window.addEventListener('pagehide', clearUrls);
+        const nn = n => String(n).padStart(2, '0');
+        const updateRule = () => {
+            const offset = listingImageOffset(rundata.productModel), start = nn(1 + offset);
+            ruleNote.textContent = '轮播：' + start + '～' + nn(Number(rundata.inputLBTCount.value) + offset) +
+                '；详情：' + start + '～' + nn(Number(rundata.inputXQTCount.value) + offset) +
+                '。两处可以用同一张图，不是把图片分成两堆。商品主图是轮播第一张。' +
+                (offset ? '此模板非正方形：01 留作素材图，轮播/详情从 02 开始。' : '');
+        };
+        const updateRowPreview = r => {
+            const n = Number(r.image.value), url = urlsBySeq.get(n), file = previewFiles.get(n);
+            r.thumb.replaceChildren();
+            if (url) {
+                const img = el('img', 'display:block;width:100%;height:100%;object-fit:contain;');
+                img.src = url; img.alt = 'SKU ' + (r.index + 1) + ' 的第 ' + nn(n) + ' 张图片';
+                r.thumb.appendChild(img);
+            } else r.thumb.textContent = r.image.value ? '第 ' + nn(n) + ' 张' : '未选图';
+            r.thumb.title = file ? file.name : '选好表格、图片文件夹和模式后显示预览';
+        };
+        const fillImageChoices = r => {
+            const value = r.image.value, d = Number(rundata.inputXQTCount.value), offset = listingImageOffset(rundata.productModel);
+            r.image.replaceChildren(new Option('请选择图片', ''));
+            // 缩略图只加载前 50 张；选择列表保留正常范围，防止错误大数卡住页面。
+            const max = Number.isInteger(d) && d >= 5 ? Math.min(d + offset, 2000) : 0;
+            for (let n = 1 + offset; n <= max; n++) {
+                const file = previewFiles.get(n);
+                r.image.appendChild(new Option('第 ' + nn(n) + ' 张' + (file ? ' · ' + file.name : ''), String(n)));
+            }
+            if (value && !Array.from(r.image.options).some(o => o.value === value))
+                r.image.appendChild(new Option('第 ' + nn(value) + ' 张（超出范围，请重选）', value));
+            r.image.value = value;
+            updateRowPreview(r);
+        };
+        const renderSkuRows = () => {
+            const p = rundata.productModel;
+            const s = p && drafts.get(String(p.modelId)) || listingSettingsFromModel(p);
+            rundata.inputLBTCount.value = s.carousel;
+            rundata.inputXQTCount.value = s.detail;
+            skuRows = []; skuList.replaceChildren(); activePicker = -1; pickerNote.style.display = 'none';
+            uniformPrice.value = '';
+            listingSkus(p).forEach((_, i) => {
+                const row = el('div', 'border:1px solid ' + C.line + ';border-radius:10px;padding:10px;margin:7px 0;background:' + C.bg + ';');
+                row.className = 'wz-sku-row'; row.dataset.skuIndex = String(i);
+                row.appendChild(el('div', 'font-size:12px;font-weight:600;line-height:1.6;word-break:break-word;margin-bottom:7px;',
+                    'SKU ' + (i + 1) + ' · ' + listingSkuName(p, i)));
+                const grid = el('div', 'display:grid;grid-template-columns:54px minmax(0,1fr) 92px;gap:7px;align-items:end;');
+                const thumb = el('button', 'width:54px;height:54px;padding:0;border:1px solid ' + C.line + ';border-radius:7px;overflow:hidden;cursor:pointer;background:' + C.card + ';color:' + C.sub + ';font-size:10px;');
+                thumb.type = 'button'; thumb.setAttribute('aria-label', '查看 SKU ' + (i + 1) + ' 图片');
+                const image = el('select', controlCss), price = el('input', controlCss);
+                image.className = 'wz-sku-image'; price.className = 'wz-sku-price';
+                price.type = 'number'; price.min = '0.01'; price.step = '0.01'; price.placeholder = '必填';
+                price.value = s.skus[i] && s.skus[i].price || '';
+                const r = { index: i, thumb, image, price };
+                fillImageChoices(r);
+                image.value = s.skus[i] && s.skus[i].image || '';
+                updateRowPreview(r);
+                grid.appendChild(thumb);
+                grid.appendChild(field('这个规格用哪张图？', image));
+                grid.appendChild(field('价格（元）', price));
+                row.appendChild(grid);
+                const choose = smallBtn('点缩略图选图片');
+                choose.style.cssText += 'margin-top:7px;font-size:11px;padding:4px 7px;';
+                const startPicker = () => {
+                    activePicker = i;
+                    pickerNote.textContent = '正在给 SKU ' + (i + 1) + ' 选图：点击上方任意缩略图。';
+                    pickerNote.style.display = 'block';
+                    gallery.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                };
+                thumb.addEventListener('click', startPicker); choose.addEventListener('click', startPicker);
+                row.appendChild(choose);
+                image.addEventListener('change', () => { updateRowPreview(r); touched(); });
+                price.addEventListener('input', touched);
+                skuList.appendChild(row); skuRows.push(r);
+            });
+            if (!skuRows.length) skuList.appendChild(el('div', 'font-size:12px;color:' + C.sub + ';padding:8px 0;', '先在第 ① 步选模板，这里就会显示每个规格。'));
+            saveSettings.disabled = applyPrice.disabled = !skuRows.length;
+            settingsStatus.style.color = C.sub;
+            settingsStatus.textContent = skuRows.length ? '已读取 ' + skuRows.length + ' 个 SKU；图片和价格逐行确认。' : '';
+            syncLegacy(); updateRule();
+        };
+        const renderPreview = () => {
+            clearUrls(); previewFiles.clear(); gallery.replaceChildren();
+            const item = previewItems[Number(sample.value)];
+            const d = Number(rundata.inputXQTCount.value), offset = listingImageOffset(rundata.productModel);
+            if (!item || !Number.isInteger(d) || d < 5) { skuRows.forEach(fillImageChoices); return; }
+            const max = Math.min(d + offset, 50), errors = [];
+            for (let n = 1; n <= max; n++) {
+                const tile = el('button', 'padding:5px;min-width:0;overflow:hidden;background:' + C.card + ';border:1px solid ' + C.line + ';border-radius:8px;cursor:pointer;color:' + C.text + ';');
+                tile.type = 'button'; tile.className = 'wz-image-tile'; tile.dataset.seq = String(n);
+                let file;
+                try {
+                    file = resolveImageFile(rundata, item.huohao, item.folder, n, rundata.selectMode.value);
+                    const url = URL.createObjectURL(file);
+                    ownedUrls.add(url); urlsBySeq.set(n, url); previewFiles.set(n, file);
+                    const img = el('img', 'display:block;width:100%;height:64px;object-fit:contain;border-radius:4px;');
+                    img.src = url; img.alt = file.name; img.loading = 'lazy';
+                    img.addEventListener('error', () => { img.alt = '图片读不了：' + file.name; });
+                    tile.appendChild(img); tile.title = file.name;
+                } catch (e) {
+                    errors.push(e.message);
+                    tile.appendChild(el('div', 'height:64px;display:flex;align-items:center;justify-content:center;color:' + C.red + ';font-size:12px;', '缺图 / 重名'));
+                    tile.title = e.message; tile.disabled = true;
+                }
+                const role = n <= offset ? '素材图' : (n <= Number(rundata.inputLBTCount.value) + offset ? '轮播＋详情' : '详情');
+                tile.appendChild(el('div', 'font-size:11px;line-height:1.5;margin-top:4px;', nn(n) + ' · ' + role));
+                if (file) tile.appendChild(el('div', 'font-size:10px;color:' + C.sub + ';white-space:nowrap;text-overflow:ellipsis;overflow:hidden;', file.name));
+                tile.addEventListener('click', () => {
+                    if (activePicker < 0 || !skuRows[activePicker] || n <= offset) {
+                        pickerNote.textContent = '先点某个 SKU 的「点缩略图选图片」，再点这里。';
+                        pickerNote.style.display = 'block'; return;
+                    }
+                    const r = skuRows[activePicker]; r.image.value = String(n); updateRowPreview(r); touched();
+                    pickerNote.textContent = 'SKU ' + (r.index + 1) + ' 已选第 ' + nn(n) + ' 张：' + file.name;
+                    activePicker = -1;
+                });
+                gallery.appendChild(tile);
+            }
+            previewStatus.style.color = errors.length ? C.red : C.sub;
+            previewStatus.textContent = errors.length ? errors.slice(0, 3).join('；') :
+                '正在预览：' + item.huohao + '。只读本地图片，不上传。' + (d + offset > 50 ? '缩略图仅展示前 50 张。' : '');
+            skuRows.forEach(fillImageChoices);
+        };
+        const refreshPreview = async () => {
+            const token = ++previewToken;
+            clearUrls(); previewFiles.clear(); previewItems = []; gallery.replaceChildren(); sample.replaceChildren();
+            sample.appendChild(new Option('先选择表格、图片文件夹和图片模式', ''));
+            rundata.imageFiles = Array.from(rundata.inputImagePath.files || []);
+            const file = (rundata.inputExcelPath.files || [])[0], mode = rundata.selectMode.value;
+            skuRows.forEach(fillImageChoices);
+            if (!file || !rundata.imageFiles.length || !mode) {
+                previewStatus.textContent = '选完第 ② 步，这里会显示带编号的图片。'; return;
+            }
+            previewStatus.style.color = C.sub; previewStatus.textContent = '正在读取本地表格预览…';
+            try {
+                const data = await readExcelContent(file, mallId, mode);
+                if (token !== previewToken) return;
+                previewItems = data.excelContent.map(r => ({ huohao: r[1], folder: (data.folderMap || {})[r[1]] || '' }));
+                sample.replaceChildren();
+                previewItems.forEach((v, i) => sample.appendChild(new Option((i + 1) + ' · ' + v.huohao, String(i))));
+                sample.value = '0'; renderPreview();
+            } catch (e) {
+                if (token !== previewToken) return;
+                previewStatus.style.color = C.red; previewStatus.textContent = '预览读不了：' + e.message;
+            }
+        };
+        rundata.validateListingSettings = () => {
+            const errors = listingSettingsErrors(rundata.productModel, currentSettings());
+            syncLegacy();
+            if (errors.length) {
+                settingsStatus.style.color = C.red; settingsStatus.textContent = errors.join('\n');
+                step3.scrollIntoView({ block: 'start', behavior: 'smooth' });
+            }
+            return errors;
+        };
+        rundata.setListingSettingsEnabled = enabled => {
+            step3.querySelectorAll('input,select,button').forEach(c => { c.disabled = !enabled; });
+            if (enabled) saveSettings.disabled = applyPrice.disabled = !skuRows.length;
+        };
+        [rundata.inputLBTCount, rundata.inputXQTCount].forEach(input => input.addEventListener('input', () => {
+            touched(); updateRule(); renderPreview();
+        }));
+        rundata.selectedModel.addEventListener('change', () => { renderSkuRows(); renderPreview(); });
+        [rundata.inputExcelPath, rundata.inputImagePath, rundata.selectMode].forEach(input => input.addEventListener('change', refreshPreview));
+        sample.addEventListener('change', () => { activePicker = -1; pickerNote.style.display = 'none'; renderPreview(); });
+        applyPrice.addEventListener('click', () => {
+            if (!/^\d+(?:\.\d{1,2})?$/.test(uniformPrice.value) || Number(uniformPrice.value) <= 0) {
+                settingsStatus.style.color = C.red; settingsStatus.textContent = '统一价格请填大于 0 的金额，最多两位小数。'; return;
+            }
+            if (skuRows.some(r => r.price.value && r.price.value !== uniformPrice.value) && !confirm('把所有 SKU 的价格改成 ' + uniformPrice.value + ' 元？原来单独填写的价格会被覆盖。')) return;
+            skuRows.forEach(r => { r.price.value = uniformPrice.value; }); touched();
+        });
+        saveSettings.addEventListener('click', async () => {
+            if (rundata.validateListingSettings().length) return;
+            const p = rundata.productModel, id = p.modelId;
+            const legacy = listingSettingsToLegacy(p, currentSettings());
+            const saved = Object.assign({}, JSON.parse(JSON.stringify(p)), legacy);
+            saveSettings.disabled = true;
+            try {
+                await productModelAdd(mallId, saved);
+                const list = productModelListData && productModelListData.productModelList;
+                const i = list ? list.findIndex(v => String(v.modelId) === String(id)) : -1;
+                if (i >= 0) list[i] = saved;
+                if (rundata.productModel && rundata.productModel.modelId === id) {
+                    Object.assign(rundata.productModel, legacy);
+                    settingsStatus.style.color = C.green;
+                    settingsStatus.textContent = '已记住在本店模板「' + (saved.text || id) + '」里，下次自动带出。没有上传或发布。';
+                }
+            } catch (e) {
+                settingsStatus.style.color = C.red; settingsStatus.textContent = '设置没存成：' + e.message;
+            } finally { saveSettings.disabled = !skuRows.length; }
+        });
+        renderSkuRows(); refreshPreview();
+        // 跑起来后把前 3 步收起来，让进度和失败列表占满视野
+        [step1, step2, step3].forEach(s => { s.classList.add('wz-step'); });
+
+        // ---------- 第 4 步：先选模式，再点开始 ----------
+        const step4 = card('④ 选模式，然后开始', '不确定就选「只存草稿」。草稿不会发布，传完去草稿箱检查，没问题再上架');
+        const modeWrap = el('div', 'display:flex;flex-direction:column;gap:6px;margin-bottom:10px;');
+        const mkMode = (value, title, desc, danger) => {
+            const lab = el('label', 'display:flex;align-items:flex-start;gap:8px;padding:9px 10px;border:1px solid ' + C.line + ';border-radius:10px;cursor:pointer;');
+            const radio = el('input', 'margin-top:3px;flex:0 0 auto;');
+            radio.type = 'radio';
+            radio.name = 'wzAction';
+            radio.value = value;
+            const txt = el('div', 'flex:1;min-width:0;');
+            txt.appendChild(el('div', 'font-size:13px;font-weight:600;color:' + (danger ? C.orange : C.text) + ';', title));
+            txt.appendChild(el('div', 'font-size:11px;color:' + C.sub + ';margin-top:2px;', desc));
+            lab.appendChild(radio);
+            lab.appendChild(txt);
+            modeWrap.appendChild(lab);
+            return { lab, radio };
+        };
+        const mSave = mkMode('save', '只存草稿', '不会发布出去。传完去草稿箱检查', false);
+        const mSubmit = mkMode('submit', '正式上架', '会真的发布出去，不能撤销', true);
+        mSave.radio.checked = true;
+        step4.appendChild(modeWrap);
+
+        const btnGo = el('button', 'width:100%;border:none;color:#fff;border-radius:10px;padding:11px;cursor:pointer;font-size:15px;font-weight:600;', '开始存草稿');
+        step4.appendChild(btnGo);
+        body.appendChild(step4);
+
+        // 选中的模式变危险时，按钮跟着变色提醒
+        const syncGo = () => {
+            const isSubmit = mSubmit.radio.checked;
+            btnGo.textContent = isSubmit ? '确认上架' : '开始存草稿';
+            btnGo.style.background = isSubmit ? C.orange : C.blue;
+            [mSave, mSubmit].forEach(m => {
+                m.lab.style.borderColor = m.radio.checked ? C.blue : C.line;
+                m.lab.style.background = m.radio.checked ? '#f0f7ff' : '#fff';
+            });
+        };
+        mSave.radio.addEventListener('change', syncGo);
+        mSubmit.radio.addEventListener('change', syncGo);
+        syncGo();
+
+        // ---------- 统计区 ----------
+        const stat = card('进度', '');
+        const nums = el('div', 'display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:6px 0 10px;');
+        const mkNum = (label, color) => {
+            const cell = el('div', 'background:' + C.bg + ';border-radius:10px;padding:8px 4px;text-align:center;');
+            const v = el('div', 'font-size:20px;font-weight:700;color:' + color + ';line-height:1.2;', '0');
+            cell.appendChild(v);
+            cell.appendChild(el('div', 'font-size:11px;color:' + C.sub + ';margin-top:2px;', label));
+            nums.appendChild(cell);
+            return v;
+        };
+        const nDone = mkNum('成功', C.green);
+        const nFail = mkNum('失败', C.red);
+        const nUnc = mkNum('待核对', C.orange);
+        const nLeft = mkNum('剩余', C.text);
+        stat.appendChild(nums);
+
+        const barWrap = el('div', 'height:6px;background:' + C.bg + ';border-radius:3px;overflow:hidden;');
+        const bar = el('div', 'height:100%;width:0;background:' + C.blue + ';transition:width .3s;');
+        barWrap.appendChild(bar);
+        stat.appendChild(barWrap);
+
+        // 整体进度文字（含预计剩余时间）
+        const overall = el('div', 'margin-top:6px;font-size:12px;color:' + C.sub + ';', '');
+        stat.appendChild(overall);
+
+        // 当前款 + 四个步骤指示
+        const curBox = el('div', 'margin-top:10px;display:none;');
+        const curName = el('div', 'font-size:12px;color:' + C.text + ';font-weight:600;word-break:break-all;', '');
+        curBox.appendChild(curName);
+        const stepsRow = el('div', 'display:flex;gap:4px;margin-top:6px;');
+        const STEPS = [['check', '查重'], ['images', '传图'], ['draft', '建草稿'], ['submit', '提交']];
+        const stepEls = {};
+        STEPS.forEach(([k, label]) => {
+            const s = el('div', 'flex:1;text-align:center;font-size:11px;padding:5px 2px;border-radius:6px;background:' + C.bg + ';color:' + C.sub + ';transition:background .2s;', label);
+            s.className = 'wz-stepind';
+            stepsRow.appendChild(s);
+            stepEls[k] = s;
+        });
+        curBox.appendChild(stepsRow);
+        // 当前款的图片小进度
+        const imgRow = el('div', 'display:none;align-items:center;gap:8px;margin-top:6px;');
+        const imgText = el('div', 'font-size:11px;color:' + C.sub + ';flex:0 0 auto;', '');
+        const imgBarWrap = el('div', 'flex:1;height:4px;background:' + C.bg + ';border-radius:2px;overflow:hidden;');
+        const imgBar = el('div', 'height:100%;width:0;background:' + C.blue + ';transition:width .2s;');
+        imgBarWrap.appendChild(imgBar);
+        imgRow.appendChild(imgText);
+        imgRow.appendChild(imgBarWrap);
+        curBox.appendChild(imgRow);
+        stat.appendChild(curBox);
+
+        const stage = el('div', 'margin-top:8px;font-size:12px;color:' + C.sub + ';min-height:16px;word-break:break-all;', '还没开始');
+        stat.appendChild(stage);
+
+        // 失败 / 待核对 列表
+        const listWrap = el('div', 'margin-top:10px;display:none;');
+        stat.appendChild(listWrap);
+
+        // 最近处理日志（新的在上面，最多留 30 条）
+        const logWrap = el('div', 'margin-top:10px;display:none;');
+        logWrap.appendChild(el('div', 'font-size:12px;color:' + C.sub + ';margin-bottom:4px;', '最近处理'));
+        const logList = el('div', 'max-height:150px;overflow-y:auto;');
+        logWrap.appendChild(logList);
+        stat.appendChild(logWrap);
+
+        const fmtDur = (ms) => {
+            const s = Math.round(ms / 1000);
+            if (s < 60) return s + ' 秒';
+            if (s < 3600) return Math.round(s / 60) + ' 分钟';
+            return (s / 3600).toFixed(1) + ' 小时';
+        };
+        const addLog = (r) => {
+            const map = {
+                done: ['✓', C.green], failed: ['✗', C.red],
+                uncertain: ['?', C.orange], skipped: ['–', C.sub]
+            };
+            const [icon, color] = map[r.state] || ['·', C.sub];
+            const item = el('div', 'display:flex;gap:6px;font-size:11px;padding:4px 0;border-top:1px solid ' + C.line + ';');
+            item.appendChild(el('span', 'color:' + color + ';flex:0 0 auto;font-weight:700;', icon));
+            const body = el('div', 'flex:1;min-width:0;word-break:break-all;');
+            body.appendChild(el('span', 'color:' + C.text + ';', (r.huohaoNew || r.huohao) + '　'));
+            body.appendChild(el('span', 'color:' + color + ';', r.reason || ''));
+            item.appendChild(body);
+            logList.insertBefore(item, logList.firstChild);
+            while (logList.children.length > 30) logList.removeChild(logList.lastChild);
+            logWrap.style.display = 'block';
+        };
+
+        const runRow = el('div', 'display:flex;gap:8px;margin-top:10px;');
+        const btnRetry = el('button', 'flex:1;border:1px solid ' + C.blue + ';background:#fff;color:' + C.blue + ';border-radius:10px;padding:8px;cursor:pointer;font-size:13px;display:none;', '只重跑失败项');
+        const btnStop = el('button', 'flex:1;border:1px solid ' + C.line + ';background:#fff;color:' + C.text + ';border-radius:10px;padding:8px;cursor:pointer;font-size:13px;display:none;', '停止');
+        runRow.appendChild(btnRetry);
+        runRow.appendChild(btnStop);
+        stat.appendChild(runRow);
+        body.appendChild(stat);
+
+        // 原来的 infoDiv 留着兜底，藏起来
+        if (rundata.infoDiv) { rundata.infoDiv.style.display = 'none'; }
+        if (rundata.bottomDiv) { rundata.bottomDiv.style.display = 'none'; }
+
+        // ---------- 行为 ----------
+        // 记住上次选的模式，重跑失败项时沿用
+        rundata._lastAction = 'save';
+        const currentAction = () => (mSubmit.radio.checked ? 'submit' : 'save');
+        const actionName = (a) => (a === 'submit' ? '上架' : '存草稿');
+
+        btnGo.addEventListener('click', () => {
+            if (rundata.validateListingSettings().length) return;
+            const action = currentAction();
+            if (action === 'submit') {
+                if (!confirm("确认要正式上架吗？\n\n上架后商品会真的发布出去，不能撤销。\n建议先选「只存草稿」跑一遍，检查没问题再上架。")) return;
+            }
+            rundata._lastAction = action;
+            mainFun(rundata, actionName(action));
+        });
+
+        // 重跑沿用上次跑的模式，而不是现在选的那个（避免中途改主意）
+        btnRetry.addEventListener('click', () => {
+            mainFun(rundata, actionName(rundata._lastAction || 'save'), { onlyRetry: true });
+        });
+        btnStop.addEventListener('click', () => { rundata.stopRequested = true; stage.textContent = "正在停止…（当前这张图传完就停）"; });
+
+        // 覆盖原有按钮，避免旧监听重复触发
+        if (rundata.buttonSave) rundata.buttonSave.onclick = null;
+        if (rundata.buttonSubmit) rundata.buttonSubmit.onclick = null;
+
+        // 进度计时：用来估算剩余时间
+        let runStartAt = 0, runStartDone = 0;
+        let firstStats = true;
+        const seenState = {};
+
+        rundata.ui = {
+            setStage(t) { stage.textContent = t || ''; },
+            setCurrent(huohao, i, n) {
+                stage.textContent = "正在处理 " + huohao + "（" + i + "/" + n + "）";
+                curName.textContent = "第 " + i + " / " + n + " 款：" + huohao;
+                curBox.style.display = 'block';
+                // 新一款开始：步骤条复位
+                STEPS.forEach(([k]) => {
+                    stepEls[k].style.background = C.bg;
+                    stepEls[k].style.color = C.sub;
+                });
+                imgRow.style.display = 'none';
+            },
+            setStep(key, info) {
+                const curIdx = STEPS.findIndex(x => x[0] === key);
+                if (curIdx < 0) return;
+                STEPS.forEach(([k], idx) => {
+                    const e = stepEls[k];
+                    if (idx < curIdx) { e.style.background = '#e6f7ea'; e.style.color = C.green; }
+                    else if (idx === curIdx) { e.style.background = C.blue; e.style.color = '#fff'; }
+                    else { e.style.background = C.bg; e.style.color = C.sub; }
+                });
+                if (key === 'images' && info && info.total) {
+                    imgRow.style.display = 'flex';
+                    imgText.textContent = '第 ' + info.seq + ' / ' + info.total + ' 张图';
+                    imgBar.style.width = Math.round(info.seq / info.total * 100) + '%';
+                } else if (key === 'submit') {
+                    imgRow.style.display = 'none';
+                }
+            },
+            setRunning(on) {
+                btnGo.disabled = on;
+                btnGo.style.opacity = on ? '.5' : '1';
+                mSave.radio.disabled = on;
+                mSubmit.radio.disabled = on;
+                rundata.setListingSettingsEnabled(!on);
+                [rundata.selectedModel, rundata.inputExcelPath, rundata.inputImagePath, rundata.selectMode, rundata.chkManaged].forEach(c => { c.disabled = on; });
+                btnStop.style.display = on ? 'block' : 'none';
+                btnRetry.style.display = on ? 'none' : (Number(nFail.textContent) > 0 ? 'block' : 'none');
+                if (on) {
+                    runStartAt = Date.now();
+                    runStartDone = 0;
+                } else {
+                    curBox.style.display = 'none';
+                    imgRow.style.display = 'none';
+                }
+                // 跑起来：收起前 3 步，把进度卡顶到眼前；跑完再展开
+                box.querySelectorAll('.wz-step').forEach(s => { s.style.display = on ? 'none' : ''; });
+                if (on && stat.scrollIntoView) stat.scrollIntoView({ block: 'start', behavior: 'smooth' });
+            },
+            setStats(s, rows) {
+                nDone.textContent = s.done;
+                nFail.textContent = s.failed;
+                nUnc.textContent = s.uncertain;
+                nLeft.textContent = s.pending;
+                const pct = s.total ? Math.round((s.total - s.pending) / s.total * 100) : 0;
+                bar.style.width = pct + '%';
+                bar.style.background = s.failed || s.uncertain ? C.orange : C.green;
+                btnRetry.style.display = (!rundata.isUploading && s.failed > 0) ? 'block' : 'none';
+
+                // 整体进度文字 + 预计剩余
+                const doneNow = s.total - s.pending;
+                let txt = s.total ? ('已处理 ' + doneNow + ' / ' + s.total + ' 款（' + pct + '%）') : '还没有批次';
+                if (rundata.isUploading && runStartAt) {
+                    if (!runStartDone) runStartDone = doneNow;
+                    const processed = doneNow - runStartDone;
+                    if (processed > 0 && s.pending > 0) {
+                        const per = (Date.now() - runStartAt) / processed;
+                        txt += ' · 预计还需 ' + fmtDur(per * s.pending);
+                    }
+                }
+                overall.textContent = txt;
+
+                // 状态变了就记一条日志（首次加载只记状态，不刷屏）
+                (rows || []).forEach(r => {
+                    const prev = seenState[r.huohao];
+                    if (!firstStats && prev !== r.state &&
+                        (r.state === ROW_STATE.done || r.state === ROW_STATE.failed ||
+                         r.state === ROW_STATE.uncertain || r.state === ROW_STATE.skipped)) {
+                        addLog(r);
+                    }
+                    seenState[r.huohao] = r.state;
+                });
+                firstStats = false;
+
+                // 列表
+                listWrap.innerHTML = '';
+                const bad = (rows || []).filter(r => r.state === ROW_STATE.failed || r.state === ROW_STATE.uncertain);
+                if (!bad.length) { listWrap.style.display = 'none'; return; }
+                listWrap.style.display = 'block';
+                const title = el('div', 'font-size:12px;color:' + C.sub + ';margin-bottom:4px;', "需要你处理（" + bad.length + " 款）");
+                listWrap.appendChild(title);
+                bad.slice(0, 50).forEach(r => {
+                    const isUnc = r.state === ROW_STATE.uncertain;
+                    const row = el('div', 'display:flex;align-items:flex-start;gap:6px;padding:6px 0;border-top:1px solid ' + C.line + ';');
+                    const left = el('div', 'flex:1;min-width:0;');
+                    left.appendChild(el('div', 'font-size:12px;font-weight:600;word-break:break-all;', r.huohaoNew || r.huohao));
+                    left.appendChild(el('div', 'font-size:11px;color:' + (isUnc ? C.orange : C.red) + ';word-break:break-all;', r.reason || '没写原因'));
+                    row.appendChild(left);
+                    if (isUnc) {
+                        const b = el('button', 'flex:0 0 auto;border:1px solid ' + C.orange + ';background:#fff;color:' + C.orange + ';border-radius:8px;padding:4px 8px;cursor:pointer;font-size:11px;', '我已核对，确实成了');
+                        b.onclick = async () => {
+                            try {
+                                await confirmUncertain(rundata, r.huohao);
+                                stage.textContent = "已标成完成：" + (r.huohaoNew || r.huohao);
+                                const db = await openLedger();
+                                const f = rundata.inputExcelPath.files[0];
+                                const fl = rundata.imageFiles && rundata.imageFiles[0];
+                                const folderName = fl && fl.webkitRelativePath ? String(fl.webkitRelativePath).split('/')[0] : '';
+                                const rows2 = await loadRows(db, mallId, batchKeyOf(f, folderName));
+                                rundata.ui.setStats(summarize(rows2), rows2);
+                            } catch (e) { stage.textContent = "标记失败：" + e.message; }
+                        };
+                        row.appendChild(b);
+                    }
+                    listWrap.appendChild(row);
+                });
+                if (bad.length > 50) listWrap.appendChild(el('div', 'font-size:11px;color:' + C.sub + ';padding-top:4px;', "…还有 " + (bad.length - 50) + " 款没显示"));
+            },
+            setFinished(s) {
+                if (s.failed > 0) btnRetry.style.display = 'block';
+            }
+        };
+    }
+
+    // ===== 模板管理：编辑页「存为模板」 =====
+    // 只用已验证的只读接口 product/query，不猜草稿接口。
+    function installTemplateCapture() {
+        if (String(location.pathname || '').indexOf('/goods/edit') !== 0) return;
+
+        const box = document.createElement('div');
+        box.id = 'temuTemplateCapture';
+        box.style.cssText = 'z-index:99999;position:fixed;top:70px;right:16px;' +
+            'background:#fff;border:1px solid #e5e5ea;border-radius:12px;padding:10px 12px;' +
+            'box-shadow:0 6px 24px rgba(0,0,0,.16);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;' +
+            'font-size:13px;color:#1c1c1e;max-width:300px;';
+
+        const tip = document.createElement('div');
+        tip.style.cssText = 'font-size:12px;color:#8e8e93;margin-bottom:8px;line-height:1.5;';
+        tip.textContent = '把这一款存成模板。以后同一品类的款都用它，不用再填类目和属性。';
+        box.appendChild(tip);
+
+        const btn = document.createElement('button');
+        btn.textContent = '存为模板';
+        btn.style.cssText = 'width:100%;border:none;background:#007aff;color:#fff;border-radius:10px;' +
+            'padding:9px 12px;cursor:pointer;font-size:14px;font-weight:600;';
+        box.appendChild(btn);
+
+        const msg = document.createElement('div');
+        msg.style.cssText = 'margin-top:8px;font-size:12px;line-height:1.5;word-break:break-all;';
+        box.appendChild(msg);
+
+        btn.onclick = async () => {
+            const params = new URLSearchParams(location.search);
+            const pid = params.get('productId') || '';
+            if (!pid) {
+                msg.style.color = '#ff3b30';
+                msg.textContent = '没识别到商品 ID。草稿页不能存模板——请到商品列表里找一个已上架的商品，点「编辑」打开后再存。';
+                return;
+            }
+            const name = prompt('给这个模板起个名字，比如「抱枕」「毯子」', '');
+            if (!name || !name.trim()) { msg.textContent = ''; return; }
+            const clean = name.trim();
+            btn.disabled = true;
+            btn.textContent = '正在保存…';
+            msg.style.color = '#8e8e93';
+            msg.textContent = '';
+            try {
+                await captureTemplate(pid, clean);
+                btn.textContent = '已存好';
+                msg.style.color = '#34c759';
+                msg.textContent = '模板「' + clean + '」已存到本店。去商品列表页打开上架面板，就能在第 1 步选到它。';
+            } catch (e) {
+                btn.disabled = false;
+                btn.textContent = '存为模板';
+                msg.style.color = '#ff3b30';
+                msg.textContent = '存模板失败：' + (e && e.message ? e.message : e);
+            }
+        };
+
+        document.body.appendChild(box);
+    }
+
+// 本地适配层：把原脚本对杨总下载器(127.0.0.1:3000)的依赖换成页面内实现。
+// 依据：下载器 EXE 内 public.js / 路由实现，以及 TEMU 官方前端容器脚本的上传协议。
+// 不含任何密钥；skey 只是下载器自用授权，与 TEMU 接口无关，已整体移除。
+// 后续如需本地助手（大批量更稳），在此层增加助手通道即可，上层调用不变。
+
+const LS_PREFIX = 'yangLocal:';
+const lsKey = (mallId, name) => LS_PREFIX + mallId + ':' + name;
+
+function readJSON(key, fallback) {
+    try {
+        const raw = localStorage.getItem(key);
+        return raw == null ? fallback : JSON.parse(raw);
+    } catch (e) {
+        return fallback;
+    }
+}
+function writeJSON(key, value) {
+    localStorage.setItem(key, JSON.stringify(value));
+}
+
+// ---- postTemu：原 public.js 实现，页面内 fetch + mallid 头，无需下载器 ----
+async function postTemu(url, data, mallIdInput) {
+    const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+            'accept': '*/*',
+            'content-type': 'application/json',
+            'mallid': mallIdInput ? mallIdInput : mallId
+        },
+        body: JSON.stringify(data)
+    });
+    return res.json();
+}
+
+// ---- 配置：原 /getConfig /saveConfig ----
+async function getConfig(mallId, theName) {
+    const stored = readJSON(lsKey(mallId, 'config:' + theName), null);
+    if (stored == null) return { success: false, msg: '本地没有「' + theName + '」配置，请在面板中填写' };
+    return { success: true, data: JSON.stringify(stored) };
+}
+async function saveConfig(mallId, theName, theValue) {
+    writeJSON(lsKey(mallId, 'config:' + theName), typeof theValue === 'string' ? JSON.parse(theValue) : theValue);
+    return { success: true };
+}
+
+// ---- 模板：原 /productModelList /productModelAdd /productModelDel ----
+function loadModelList(mallId) {
+    const list = readJSON(lsKey(mallId, 'productModelList'), []);
+    return Array.isArray(list) ? list : [];
+}
+function saveModelList(mallId, list) {
+    writeJSON(lsKey(mallId, 'productModelList'), list);
+}
+async function productModelList(mallId) {
+    return { success: true, productModelList: loadModelList(mallId) };
+}
+async function productModelAdd(mallId, productModel) {
+    const list = loadModelList(mallId);
+    if (!productModel.modelId) productModel.modelId = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const i = list.findIndex(v => v.modelId == productModel.modelId);
+    if (i >= 0) list[i] = productModel; else list.push(productModel);
+    saveModelList(mallId, list);
+    return { success: true, productModel };
+}
+async function productModelDel(mallId, modelId) {
+    saveModelList(mallId, loadModelList(mallId).filter(v => v.modelId != modelId));
+    return { success: true };
+}
+
+// ---- 已发记录：原 /productInfoAdd，用于查重与续跑 ----
+function loadProductLog(mallId) {
+    const log = readJSON(lsKey(mallId, 'temuProduct'), {});
+    return log && typeof log === 'object' ? log : {};
+}
+function hasProductLog(mallId, huohao) {
+    return Object.prototype.hasOwnProperty.call(loadProductLog(mallId), String(huohao));
+}
+function productInfoAdd(mallId, record) {
+    const log = loadProductLog(mallId);
+    log[String(record.huohao)] = {
+        theName: record.theName,
+        imageArr: record.imageArr || [],
+        theState: record.theState,
+        theNote: record.theNote,
+        updateTime: new Date().toISOString()
+    };
+    writeJSON(lsKey(mallId, 'temuProduct'), log);
+    return { success: true };
+}
+
+// ---- MD5：浏览器没有原生实现，这里用纯 JS 计算 ----
+const md5 = (function () {
+    const K = [];
+    for (let i = 0; i < 64; i++) K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) >>> 0;
+    const S = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21];
+    const rotl = (x, c) => (x << c) | (x >>> (32 - c));
+    return function (bytes) {
+        const n = bytes.length;
+        const words = new Int32Array(((n + 8) >> 6) + 1 << 4);
+        for (let i = 0; i < n; i++) words[i >> 2] |= bytes[i] << ((i % 4) << 3);
+        words[n >> 2] |= 0x80 << ((n % 4) << 3);
+        words[words.length - 2] = n << 3;
+        words[words.length - 1] = n >>> 29;
+        let a = 0x67452301, b = 0xefcdab89, c = 0x98badcfe, d = 0x10325476;
+        for (let i = 0; i < words.length; i += 16) {
+            let A = a, B = b, C = c, D = d;
+            for (let j = 0; j < 64; j++) {
+                let F, g;
+                if (j < 16) { F = (b & c) | (~b & d); g = j; }
+                else if (j < 32) { F = (d & b) | (~d & c); g = (5 * j + 1) % 16; }
+                else if (j < 48) { F = b ^ c ^ d; g = (3 * j + 5) % 16; }
+                else { F = c ^ (b | ~d); g = (7 * j) % 16; }
+                const tmp = d;
+                d = c; c = b;
+                const sum = (a + F + K[j] + words[i + g]) | 0;
+                b = (b + rotl(sum, S[j % 4 + (j >> 4) * 4])) | 0;
+                a = tmp;
+            }
+            a = (a + A) | 0; b = (b + B) | 0; c = (c + C) | 0; d = (d + D) | 0;
+        }
+        const out = [];
+        for (const v of [a, b, c, d]) for (let i = 0; i < 4; i++) out.push((v >>> (i << 3)) & 0xff);
+        return out.map(v => v.toString(16).padStart(2, '0')).join('');
+    };
+})();
+
+// ---- 图片：原 /getFileListMD5 + /storeImageList ----
+// 下载器用 sharp 把图统一缩放成 JPEG 再传；浏览器用 canvas 做同一件事。
+async function normalizeToJpeg(file, width, height) {
+    const bitmap = await createImageBitmap(file);
+    try {
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(bitmap, 0, 0, width, height);
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+        if (!blob) throw new Error('图片转换失败：' + file.name);
+        return blob;
+    } finally {
+        bitmap.close();
+    }
+}
+
+async function computeFileInfo(files, fileInfo, width, height) {
+    const out = [];
+    for (const item of fileInfo) {
+        const file = files.get(item.filename);
+        if (!file) throw new Error('缺少图片文件：' + item.filename);
+        const jpeg = await normalizeToJpeg(file, width, height);
+        const bytes = new Uint8Array(await jpeg.arrayBuffer());
+        out.push(Object.assign({}, item, { md5: md5(bytes), blob: jpeg, size: bytes.length }));
+    }
+    return out;
+}
+
+// 上传单张：TEMU 官方前端协议，字段 image + url_width_height + upload_sign，返回 body.url
+async function storeImage(mallId, item) {
+    const fd = new FormData();
+    fd.append('url_width_height', 'true');
+    fd.append('image', item.blob, item.filename);
+    fd.append('upload_sign', item.signature);
+    const res = await fetch('https://agentseller.temu.com/api/galerie/v3/store_image?sdk_version=js-0.0.40&tag_name=product-material-tag', {
+        method: 'POST',
+        headers: { 'mallid': mallId },
+        body: fd
+    });
+    const data = await res.json();
+    const url = data && data.body && data.body.url;
+    if (!url) throw new Error('图片上传失败：' + (data && (data.error_msg || data.errorMsg) || '无返回地址'));
+    return url;
+}
+
+// 编辑页数据 -> 提交体模板转换。
+// 依据：实店只读查询 product/query 的真实返回结构。
+// 查询侧是 categories.catN.catId + productSkcList[].productSkuList；
+// 提交侧要 cat1Id..cat10Id + productSkcReqs[].productSkuReqs，字段名不同，必须显式转换。
+
+const ID_FIELDS = new Set([
+    'productId', 'goodsId', 'productSkcId', 'productSkuId', 'spu', 'skc', 'sku',
+    'productDraftId', 'skcStatus', 'selectedSecondaryStatus', 'matchSelected',
+    'createdAt', 'updatedAt', 'productCreateTime', 'removeStatus',
+    'skcSiteStatus', 'skcTopStatus', 'auditStatus', 'productAuditDraftVO',
+    'inProcessEditTaskList', 'inProcessAddSizeSpecEditTask', 'skcQcAdjustmentNote',
+    'productAuditDraft', 'siteTeamId', 'supplierId', 'bomId'
+]);
+
+// 只读字段：不能带进新商品，否则会被平台当成改已有商品
+const STRIP_KEYS = new Set([
+    'carouselImageUrls', 'materialImgUrl', 'outerPackageImages', 'guideFilePageImages',
+    'goodsLayerDecorationReqs', 'goodsLayerDecorationVOList', 'goodsLayerDecorationCustomizeI18nVOList',
+    'previewImgUrls', 'colorImageUrl', 'productSkcImageExtList', 'productSkcImageProcessExtVOList',
+    'thumbUrl', 'productSkuThumbUrlI18nVOList', 'productSkuImageProcessExtVOList',
+    'productImageProcessExtVOList', 'carouselImageI18nVOList', 'carouseVideoVOList',
+    'detailVideoVOList', 'productName', 'productI18nList', 'goodsI18nList',
+    'descriptionI18nList', 'extCode', 'supplierPrice', 'siteSupplierPrices',
+    'siteReferPriceList', 'productSkuSuggestedPrice', 'productSkuUsSuggestedPrice',
+    'productSkuQuantity', 'categories', 'productSkcList', 'productCategoryPredictList',
+    'copyFromProductId', 'productTotalSalesVolume'
+]);
+
+function stripIds(value) {
+    if (Array.isArray(value)) return value.map(stripIds);
+    if (value && typeof value === 'object') {
+        const out = {};
+        for (const [k, v] of Object.entries(value)) {
+            if (ID_FIELDS.has(k) || STRIP_KEYS.has(k)) continue;
+            out[k] = stripIds(v);
+        }
+        return out;
+    }
+    return value;
+}
+
+function buildTemplateModel(queryResult) {
+    if (!queryResult || typeof queryResult !== 'object') throw new Error('编辑页数据为空');
+    const model = stripIds(queryResult);
+
+    // 类目：categories.catN.catId -> catNId
+    const categories = queryResult.categories || {};
+    let catId = 0;
+    for (let n = 1; n <= 10; n++) {
+        const c = categories['cat' + n];
+        const id = c && Number(c.catId) > 0 ? Number(c.catId) : 0;
+        model['cat' + n + 'Id'] = id;
+        if (id > 0) catId = id;
+    }
+    if (catId < 1) throw new Error('编辑页数据里没有有效类目');
+
+    // SKC/SKU：productSkcList[].productSkuList -> productSkcReqs[].productSkuReqs
+    const skcList = queryResult.productSkcList || [];
+    if (skcList.length !== 1) throw new Error('模板只支持单个 SKC，当前为 ' + skcList.length + ' 个');
+    const skc = skcList[0];
+    const skuList = skc.productSkuList || [];
+    if (skuList.length < 1) throw new Error('模板里没有 SKU');
+
+    model.productSkcReqs = [{
+        extCode: '',
+        productSkcSpecList: skc.productSkcSpecList || [],
+        productSkuReqs: skuList.map(sku => ({
+            extCode: '',
+            thumbUrl: '',
+            supplierPrice: 0,
+            productSkuSpecList: sku.productSkuSpecList || [],
+            productSkuWhExtAttr: sku.productSkuWhExtAttr || {},
+            productSkuSaleExtAttr: sku.productSkuSaleExtAttr || {},
+            productSkuNonAuditExtAttr: sku.productSkuNonAuditExtAttr || {},
+            productSkuMultiPack: sku.productSkuMultiPack || null,
+            currencyType: sku.currencyType
+        }))
+    }];
+
+    // 提交体需要的空图片容器
+    model.carouselImageUrls = [];
+    model.materialImgUrl = '';
+    model.goodsLayerDecorationReqs = [];
+    model.productName = '';
+    model.productDraftId = null;
+
+    return { model, catId, skuCount: skuList.length };
+}
+
+
+// ===== 表格读取：兼容佳同「附加参数」与原脚本列序 =====
+function parseCSVText(text) {
+    const rows = []; let row = [], cell = '', quoted = false;
+    for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (ch === '"') { if (quoted && text[i + 1] === '"') { cell += '"'; i++; } else quoted = !quoted; }
+        else if (ch === ',' && !quoted) { row.push(cell); cell = ''; }
+        else if (/[\r\n]/.test(ch) && !quoted) { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+        else cell += ch;
+    }
+    row.push(cell); rows.push(row);
+    // 末尾换行会多出一个空行，去掉避免被当成一条商品
+    const last = rows[rows.length - 1];
+    if (rows.length > 1 && last.length === 1 && last[0] === '') rows.pop();
+    return rows;
+}
+
+async function readSheetRows(file) {
+    if (/\.csv$/i.test(file.name)) return parseCSVText(await file.text());
+    let sheets = [];
+    try { sheets = await parseExcel(file, { getSheets: true }); } catch (e) { sheets = []; }
+    const names = (sheets || []).map(s => s && s.name).filter(Boolean);
+    const target = names.includes('附加参数') ? '附加参数' : names[0];
+    const rows = await parseExcel(file, target ? { sheet: target } : undefined);
+    return (rows || []).map(r => Array.isArray(r) ? r : [r]);
+}
+
+// 两种模式由用户显式选择，脚本不做自动识别或兜底：
+//   subdir  = 每款一个子文件夹，图片按序号前缀排序（佳同格式）
+//   flat    = 所有图片平铺在一个文件夹，文件名「货号-01.jpg」（原脚本格式）
+const IMAGE_MODES = {
+    subdir: { label: '每款一个子文件夹（图片按 01_/02_ 序号）', needHeader: true },
+    flat: { label: '所有图片平铺（文件名 货号-01.jpg）', needHeader: false }
+};
+
+// 返回与原下载器一致的 excelContent：每行 [isExist, 货号, 标题, '', 新货号]
+async function readExcelContent(file, mallId, mode) {
+    if (!IMAGE_MODES[mode]) throw new Error('请先选择图片模式');
+    const rows = await readSheetRows(file);
+    if (!rows.length) throw new Error('表格为空');
+    const cell = v => (v == null ? '' : String(v)).trim();
+    const isSubdir = mode === 'subdir';
+    const out = [];
+    const folderMap = {};
+    // 子目录模式有表头行，平铺模式首行即数据
+    for (let i = isSubdir ? 1 : 0; i < rows.length; i++) {
+        const r = rows[i] || [];
+        if (!r.some(v => cell(v))) continue;
+        let huohao, title, huohaoNew, folder = '';
+        if (isSubdir) {
+            folder = cell(r[0]);
+            title = cell(r[1]);
+            huohaoNew = cell(r[4]) || folder;
+            huohao = folder;
+        } else {
+            huohao = cell(r[0]);
+            title = cell(r[1]);
+            huohaoNew = cell(r[3]) || huohao;
+        }
+        if (!huohao) continue;
+        folderMap[huohao] = folder;
+        out.push([hasProductLog(mallId, huohaoNew), huohao, title, '', huohaoNew]);
+    }
+    if (!out.length) throw new Error('表格里没有可用的商品行');
+    return { success: true, excelContent: out, folderMap, mode };
+}
+
+// 严格按所选模式找图，不跨模式兜底
+function resolveImageFile(rundata, huohao, folder, seq, mode) {
+    if (!IMAGE_MODES[mode]) throw new Error('请先选择图片模式');
+    const nn = String(seq).padStart(2, '0');
+    const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    let hits;
+    if (mode === 'flat') {
+        // 只认「货号-NN」平铺文件，忽略目录层级
+        const flatRe = new RegExp('^' + esc(huohao) + '-' + nn + '(?!\\d)', 'i');
+        hits = rundata.imageFiles.filter(f => flatRe.test(f.name));
+    } else {
+        // 只认「商品子目录内、文件名以 NN 开头」
+        if (!folder) throw new Error('子目录模式下表格 A 列必须是完整商品文件夹名：' + huohao);
+        const subRe = new RegExp('^' + nn + '(?!\\d)', 'i');
+        hits = rundata.imageFiles.filter(f => {
+            const parts = String(f.webkitRelativePath || '').split('/');
+            const parent = parts.length >= 2 ? parts[parts.length - 2] : '';
+            return parent === folder && subRe.test(f.name);
+        });
+    }
+    const where = mode === 'flat' ? '平铺模式' : '子目录模式';
+    if (hits.length === 0) throw new Error('缺图（' + where + '）：' + huohao + ' 第 ' + nn + ' 张');
+    if (hits.length > 1) throw new Error('图片有歧义（' + where + '）：' + huohao + ' 第 ' + nn + ' 张匹配到 ' + hits.length + ' 个文件');
+    return hits[0];
+}
+
+async function computeFileInfo(rundata, huohao, fileInfo, width, height, mode) {
+    const folder = (rundata.folderMap || {})[huohao] || '';
+    const out = [];
+    for (let i = 0; i < fileInfo.length; i++) {
+        const item = fileInfo[i];
+        const file = resolveImageFile(rundata, huohao, folder, i + 1, mode);
+        const jpeg = await normalizeToJpeg(file, width, height);
+        const bytes = new Uint8Array(await jpeg.arrayBuffer());
+        out.push(Object.assign({}, item, { md5: md5(bytes), blob: jpeg, size: bytes.length }));
+    }
+    return out;
+}
+
+// ===== 模板：从已有商品抓取为本店模板 =====
+async function captureTemplate(productId, name) {
+    const d = await postTemu("https://agentseller.temu.com/visage-agent-seller/product/query", { productId: Number(productId), productEditTaskUid: "" });
+    if (!d.success || !d.result) throw new Error(d.errorMsg || '读取商品数据失败');
+    const { model, catId, skuCount } = buildTemplateModel(d.result);
+    const productModel = {
+        modelId: 'm' + Date.now().toString(36),
+        text: name || ('模板-' + productId),
+        value: name || ('模板-' + productId),
+        title: '',
+        inputLBTCount: 5,
+        inputXQTCount: Math.max(5, skuCount),
+        inputImageWidth: 1200,
+        inputImageHeight: 1200,
+        inputSKCIndex: 1,
+        inputSKUIndex: Array(skuCount).fill('').join(','),
+        inputSKUPrice: Array(skuCount).fill('').join(','),
+        model
+    };
+    await productModelAdd(mallId, productModel);
+    return { productModel, catId };
+}
+
+
+    const LIMIT_COUNT = 2;
+    const REPEAT_TIME = 1000 * 60 * 50;//50分钟
+    const CLICK_ACTION = "manual";//manual=不自动触发；save=自动存草稿；submit=自动上架
+    const NeedCheckTitle = true;
+
+    let mallId = localStorage.getItem('agentseller-mall-info-id');
+    if (!mallId) {
+        console.log("未识别到店铺，请先登录 TEMU 卖家后台");
+        return;
+    }
+    window.mallId = mallId;
+    let mallName = "";
+
+    //页面定时重载一次，防止页面卡顿
+    setTimeout(function () {
+        location.reload();
+    }, REPEAT_TIME);
+
+    let userInfoData = await postTemu("https://agentseller.temu.com/api/seller/auth/userInfo", { });
+    if(!userInfoData.success){
+        console.log(userInfoData.errorMsg)
+        return;
+    }
+    const mallList = userInfoData.result.mallList;
+    const currentMall = mallList.find(m => String(m.mallId) === String(mallId));
+    mallName = currentMall ? currentMall.mallName : String(mallId);
+    // 全托版：managedType / mallMode 的取值含义未验证，不能凭猜测拦截。
+    // 改为让用户显式确认本店为全托管；未确认则不执行，避免误用于半托店铺。
+    if (localStorage.getItem(lsKey(mallId, "confirmedFullManaged")) !== "1") {
+        console.log("本脚本是全托管版。请在面板中确认本店为全托管店铺后再使用。");
+    }
+    // console.log(mallList)
+//      [
+//             {
+//                 "mallId": 634418227746085,
+//                 "mallName": "Idaaal",
+//                 "managedType": 0,
+//                 "mallMode": 0,
+//                 "uniqueId": "eyJ1IjoiSHEyVS9EOTh2S0pwbzVqM2ZkSFd6QT09IiwidiI6MX0="
+//             }
+//     ]
+    
+    let productModelListData;
+    let rundataArr = [];
+    let intervalId;//定时器句柄
+
+    await loadProductModel();
+    // 商品编辑页只显示「存为模板」按钮；商品列表页才开上架面板
+    if (String(location.pathname || '').indexOf('/goods/edit') === 0) {
+        installTemplateCapture();
+    } else {
+        createPanel([{ tableid: null, selectedModel: "", excelPath: "", imagePath: "" }]);
+    }
+
+    const expHuohao = [
+    ]
+
+    let globalSetting = { success: true, data: JSON.stringify(readJSON(lsKey(mallId, "config:全局设置"), {})) };
+    globalSetting = JSON.parse(globalSetting.data);
+    const sensitiveWordFiltering = globalSetting.sensitiveWordFiltering || [];
+
+    let PriceMultiple = 1.0;
+
+    let lastKeyPressTime = 0;
+    //双击ctrl自动触发
+    document.addEventListener('keydown', function (event) {
+        const currentTime = new Date().getTime();
+        const timeDiff = currentTime - lastKeyPressTime;
+
+        // 检查是否是Ctrl键，并且两次按键时间间隔小于阈值
+        if ((event.key === 'Control' || event.keyCode === 17) && timeDiff > 150 && timeDiff < 300) {
+            console.log("双击Ctrl：" + timeDiff)
+
+            if (rundataArr.length > 0) {
+                rundataArr.forEach((rundata) => {
+                    if (rundata.container.style.display == "block") {
+                        rundata.container.style.display = "none";
+                    } else {
+                        rundata.container.style.display = "block";
+                    }
+                })
+            } else {
+                const span = document.querySelector('span[data-testid="beast-core-ellipsis"]');
+                showTip(span.textContent + "(" + mallId + ")-没有上架任务", 10 * 1000, 60, 0)
+            }
+
+            lastKeyPressTime = currentTime + 300;//屏蔽过快点击造成双闪
+        } else {
+            lastKeyPressTime = currentTime;
+        }
+    });
+
+    //获取商品模板数据
+    async function loadProductModel() {
+        //console.log("发起请求productModelList")
+        productModelListData = await productModelList(mallId);
+        //console.log(productModelListData);
+        if (!productModelListData.success) {
+            rundataArr.forEach((rundata) => {
+                rundata.infoDiv.textContent = productModelListData.msg;
+            })
+            return;
+        }
+    }
+    // await loadProductModel();
+
+    async function finishAutoUploadTask(autoUploadTaskTableid, totalCount, successCount) {
+        writeJSON(lsKey(mallId, 'lastRun'), { totalCount, successCount, finishedAt: new Date().toISOString() });
+    }
+
+    function createPanel(autoUploadTaskArr) {
+        let top = 10;
+        autoUploadTaskArr.forEach((autoUploadTask) => {
+            let rundata = {};
+
+            rundata.totalCount = 0;
+            rundata.successCount = 0;
+
+            // 创建容器
+            rundata.container = document.createElement("div");
+            rundata.container.id = "workarea";
+            rundata.container.style = "z-index:9999;position: absolute;top: " + top + "px;left: 0px;background-color: lightgreen;padding: 5px;display:none;";
+            top += 300;
+
+            rundata.pTitle = document.createElement("p");
+            rundata.pTitle.textContent = "批量上架商品到店铺-" + mallName + "(" + mallId + ")";
+            rundata.pTitle.style = "text-align: center;";
+            rundata.container.appendChild(rundata.pTitle);
+
+            rundata.productModel = null;
+            rundata.divModel = document.createElement("div");
+            rundata.divModel.style = "display:block;";
+            rundata.selectedModel = document.createElement('select');
+            rundata.selectedModel.id = 'selectedModel';
+            rundata.selectedModel.appendChild(new Option('--请选择商品模板--', ''));
+            rundata.divModel.appendChild(rundata.selectedModel);
+            rundata.aLoadModel = document.createElement("a");
+            rundata.aLoadModel.textContent = "刷新模板";
+            rundata.aLoadModel.style = "margin: 5px 0 5px 5px;color:red;cursor: pointer;";
+            rundata.aLoadModel.onclick = loadProductModel;
+            rundata.divModel.appendChild(rundata.aLoadModel);
+            rundata.container.appendChild(rundata.divModel);
+
+            rundata.selectedModel.innerHTML = "";
+            rundata.selectedModel.appendChild(new Option('--请选择商品模板--', ''));
+            productModelListData.productModelList.forEach((item) => {
+                rundata.selectedModel.appendChild(new Option(item.text, item.modelId));
+            });
+            rundata.selectedModel.addEventListener('change', e => {
+                if (e.target.value) {
+                    rundata.productModel = productModelListData.productModelList.find(o => o.modelId == e.target.value);
+                    rundata.inputLBTCount.value = rundata.productModel.inputLBTCount;
+                    rundata.inputXQTCount.value = rundata.productModel.inputXQTCount;
+                    rundata.inputSKCIndex.value = rundata.productModel.inputSKCIndex;
+                    rundata.inputSKUIndex.value = rundata.productModel.inputSKUIndex;
+                    rundata.inputSKUPrice.value = rundata.productModel.inputSKUPrice;
+                    rundata.aLoadModel.style.display = "none";
+                } else {
+                    rundata.productModel = null;
+                    rundata.inputLBTCount.value = "";
+                    rundata.inputXQTCount.value = "";
+                    rundata.inputSKCIndex.value = "";
+                    rundata.inputSKUIndex.value = "";
+                    rundata.inputSKUPrice.value = "";
+                    rundata.aLoadModel.style.display = "";
+                }
+                rundata.infoDiv.textContent = "";
+            });
+
+            rundata.divExcelPath = document.createElement("div");
+            rundata.divExcelPath.style = "display:block;margin:5px 0;";
+            rundata.inputExcelPath = document.createElement("input");
+            rundata.inputExcelPath.type = "file";
+            rundata.inputExcelPath.accept = ".xlsx,.xls,.csv";
+            rundata.inputExcelPath.style = "float:left;";
+            rundata.excelLabel = document.createElement("span");
+            rundata.excelLabel.textContent = " 未选择表格";
+            rundata.excelLabel.style = "margin-left:8px;color:#555;";
+            rundata.inputExcelPath.onchange = () => {
+                const f = rundata.inputExcelPath.files[0];
+                rundata.excelLabel.textContent = f ? " " + f.name : " 未选择表格";
+            };
+            rundata.divExcelPath.appendChild(rundata.inputExcelPath);
+            rundata.divExcelPath.appendChild(rundata.excelLabel);
+            rundata.container.appendChild(rundata.divExcelPath);
+
+            rundata.divImagePath = document.createElement("div");
+            rundata.divImagePath.style = "display:block;margin:5px 0;";
+            rundata.inputImagePath = document.createElement("input");
+            rundata.inputImagePath.type = "file";
+            rundata.inputImagePath.webkitdirectory = true;
+            rundata.inputImagePath.multiple = true;
+            rundata.inputImagePath.style = "float:left;";
+            rundata.imageLabel = document.createElement("span");
+            rundata.imageLabel.textContent = " 未选择图片文件夹";
+            rundata.imageLabel.style = "margin-left:8px;color:#555;";
+            rundata.inputImagePath.onchange = () => {
+                const n = rundata.inputImagePath.files.length;
+                rundata.imageLabel.textContent = n ? " 已选 " + n + " 个文件" : " 未选择图片文件夹";
+            };
+            rundata.divImagePath.appendChild(rundata.inputImagePath);
+            rundata.divImagePath.appendChild(rundata.imageLabel);
+            rundata.container.appendChild(rundata.divImagePath);
+
+            // 图片模式：必须显式选择，脚本不自动识别
+            rundata.divMode = document.createElement("div");
+            rundata.divMode.style = "display:block;margin:5px 0;clear:both;";
+            rundata.modeLabel = document.createElement("span");
+            rundata.modeLabel.textContent = "图片模式：";
+            rundata.modeLabel.style = "color:#c00;font-weight:bold;";
+            rundata.divMode.appendChild(rundata.modeLabel);
+            rundata.selectMode = document.createElement("select");
+            rundata.selectMode.id = "selectImageMode";
+            rundata.selectMode.appendChild(new Option("--请选择图片模式--", ""));
+            rundata.selectMode.appendChild(new Option(IMAGE_MODES.subdir.label, "subdir"));
+            rundata.selectMode.appendChild(new Option(IMAGE_MODES.flat.label, "flat"));
+            rundata.selectMode.value = localStorage.getItem(lsKey(mallId, "imageMode")) || "";
+            rundata.selectMode.onchange = () => {
+                localStorage.setItem(lsKey(mallId, "imageMode"), rundata.selectMode.value);
+                rundata.infoDiv.textContent = "";
+            };
+            rundata.divMode.appendChild(rundata.selectMode);
+            rundata.container.appendChild(rundata.divMode);
+
+            // 全托确认：managedType/mallMode 含义未验证，不做自动拦截，改由用户确认
+            rundata.divManaged = document.createElement("div");
+            rundata.divManaged.style = "display:block;margin:5px 0;clear:both;";
+            rundata.chkManaged = document.createElement("input");
+            rundata.chkManaged.type = "checkbox";
+            rundata.chkManaged.id = "chkFullManaged";
+            rundata.chkManaged.checked = localStorage.getItem(lsKey(mallId, "confirmedFullManaged")) === "1";
+            rundata.chkManaged.onchange = () => {
+                localStorage.setItem(lsKey(mallId, "confirmedFullManaged"), rundata.chkManaged.checked ? "1" : "0");
+                rundata.infoDiv.textContent = "";
+            };
+            rundata.divManaged.appendChild(rundata.chkManaged);
+            rundata.managedLabel = document.createElement("span");
+            rundata.managedLabel.textContent = " 我确认本店是全托管店铺（半托管请勿使用本脚本）";
+            rundata.managedLabel.style = "color:#c00;";
+            rundata.divManaged.appendChild(rundata.managedLabel);
+            rundata.container.appendChild(rundata.divManaged);
+
+            rundata.divLBT = document.createElement("div");
+            rundata.inputLBTCount = document.createElement("input");
+            rundata.inputLBTCount.id = "inputLBTCount";
+            rundata.inputLBTCount.placeholder = "轮播图片数量";
+            rundata.inputLBTCount.style = "display:inline;margin: 5px 0 5px 0;float: left;";
+            rundata.divLBT.appendChild(rundata.inputLBTCount);
+            rundata.container.appendChild(rundata.divLBT);
+
+            rundata.divXQT = document.createElement("div");
+            rundata.inputXQTCount = document.createElement("input");
+            rundata.inputXQTCount.id = "inputXQTCount";
+            rundata.inputXQTCount.placeholder = "详情图片数量";
+            rundata.inputXQTCount.style = "display:inline;margin: 5px 0 5px 5px;float: left;";
+            rundata.divXQT.appendChild(rundata.inputXQTCount);
+            rundata.container.appendChild(rundata.divXQT);
+
+            rundata.divSKCIndex = document.createElement("div");
+            rundata.inputSKCIndex = document.createElement("input");
+            rundata.inputSKCIndex.id = "inputSKCIndex";
+            rundata.inputSKCIndex.placeholder = "SKC主图索引";
+            rundata.inputSKCIndex.style = "display:inline;margin: 5px 0 5px 5px;float: left;";
+            rundata.divSKCIndex.appendChild(rundata.inputSKCIndex);
+            rundata.container.appendChild(rundata.divSKCIndex);
+
+            rundata.divSKUIndex = document.createElement("div");
+            rundata.inputSKUIndex = document.createElement("input");
+            rundata.inputSKUIndex.id = "inputSKUIndex";
+            rundata.inputSKUIndex.placeholder = "SKU主图索引(用逗号分隔)";
+            rundata.inputSKUIndex.style = "margin: 5px 0 5px 0;float: left;width: 800px;";
+            rundata.divSKUIndex.appendChild(rundata.inputSKUIndex);
+            rundata.container.appendChild(rundata.divSKUIndex);
+
+            rundata.divSKUPrice = document.createElement("div");
+            rundata.inputSKUPrice = document.createElement("input");
+            rundata.inputSKUPrice.id = "inputSKUPrice";
+            rundata.inputSKUPrice.placeholder = "SKU价格(单位:元，用逗号分隔)";
+            rundata.inputSKUPrice.style = "margin: 5px 0 5px 0;float: left;width: 800px;";
+            rundata.divSKUPrice.appendChild(rundata.inputSKUPrice);
+            rundata.container.appendChild(rundata.divSKUPrice);
+
+            rundata.bottomDiv = document.createElement("div");
+            rundata.infoDiv = document.createElement("div");
+            //infoDiv.textContent = "信息提示";
+            rundata.infoDiv.style = "display:inline;float: left;color: red;";
+            rundata.bottomDiv.appendChild(rundata.infoDiv);
+            rundata.buttonSubmit = document.createElement("button");
+            rundata.buttonSubmit.textContent = "上架";
+            rundata.buttonSubmit.style = "float: right;width: 80px;height: 30px;background-color: #fb7701;color: white;border: none;border-radius: 6px;";
+            rundata.buttonSave = document.createElement("button");
+            rundata.buttonSave.textContent = "保存草稿";
+            rundata.buttonSave.style = "float: right;width: 80px;height: 30px;background-color: #fb7701;color: white;border: none;border-radius: 6px;margin-left:5px";
+            rundata.bottomDiv.appendChild(rundata.buttonSave);
+            rundata.bottomDiv.appendChild(rundata.buttonSubmit);
+
+            rundata.container.appendChild(rundata.bottomDiv);
+
+            document.body.appendChild(rundata.container);
+            rundataArr.push(rundata);
+
+            rundata.container.style.display = "block";
+            rundata.autoUploadTaskTableid = autoUploadTask.tableid;
+            rundata.selectedModel.value = autoUploadTask.selectedModel;
+            // 原任务下发的磁盘路径不再使用，改为浏览器选择文件
+
+            rundata.isUploading = false;
+
+            rundata.selectedModel.dispatchEvent(new Event('change', { bubbles: true })); // 手动触发选择上架模板
+
+            installWizard(rundata);   // 向导界面接管按钮与统计
+
+            // manual = 不自动触发（原逻辑在 manual 时会落到 else 自动点保存草稿，已修正）
+            if (CLICK_ACTION == "submit") mainFun(rundata, "上架");
+            else if (CLICK_ACTION == "save") mainFun(rundata, "存草稿");
+        })
+    }
+
+    // ===== 主流程（续传版）=====
+    // opts.onlyRetry = true 时只处理「失败 + 未完成」的款。
+    // 每款独立记账：图片回执、草稿号、写前意图、失败原因，任何一步中断都能续跑。
+    async function mainFun(rundata, actionName, opts) {
+        opts = opts || {};
+        const action = actionName === "上架" ? "submit" : "save";
+        const ui = rundata.ui || {};
+        const say = (t) => { if (ui.setStage) ui.setStage(t); else if (rundata.infoDiv) rundata.infoDiv.textContent = t; };
+        const fail = (t) => { if (rundata.infoDiv) rundata.infoDiv.textContent = t; if (ui.setStage) ui.setStage(t); };
+
+        if (rundata.isUploading) return;
+        if (rundata.validateListingSettings && rundata.validateListingSettings().length) return;
+        rundata.isUploading = true;
+        rundata.stopRequested = false;
+        if (ui.setRunning) ui.setRunning(true);
+
+        const finish = async () => {
+            rundata.isUploading = false;
+            if (ui.setRunning) ui.setRunning(false);
+        };
+
+        try {
+            // ---------- 价格倍数 ----------
+            try {
+                const priceCfg = readJSON(lsKey(mallId, "config:阶梯核价设置"), {});
+                if (priceCfg.priceMultiple && priceCfg.priceMultiple[mallId]) PriceMultiple = priceCfg.priceMultiple[mallId];
+            } catch (e) { console.log(e); }
+
+            const finalSubmitURL = action === "submit"
+                ? "https://agentseller.temu.com/visage-agent-seller/product/add"
+                : "https://agentseller.temu.com/visage-agent-seller/product/draft/save";
+
+            // ---------- 前置校验：一次讲清缺什么 ----------
+            const miss = [];
+            if (!rundata.inputExcelPath.files || !rundata.inputExcelPath.files[0]) miss.push("表格文件");
+            if (!rundata.inputImagePath.files || rundata.inputImagePath.files.length < 1) miss.push("图片文件夹");
+            if (!IMAGE_MODES[rundata.selectMode.value]) miss.push("图片模式");
+            if (!rundata.chkManaged.checked) miss.push("全托管确认");
+            if (!listingSkus(rundata.productModel).length) miss.push("有效商品模板");
+            if (miss.length) { fail("还差这些没填：" + miss.join("、")); return await finish(); }
+            const settingsErrors = listingSettingsErrors(rundata.productModel, listingSettingsFromModel(Object.assign({}, rundata.productModel, {
+                inputLBTCount: rundata.inputLBTCount.value, inputXQTCount: rundata.inputXQTCount.value,
+                inputSKUIndex: rundata.inputSKUIndex.value, inputSKUPrice: rundata.inputSKUPrice.value
+            })));
+            if (settingsErrors.length) { fail(settingsErrors.join("\n")); return await finish(); }
+
+            let inputSKUImageIndexValue = rundata.inputSKUIndex.value.replaceAll("，", ",");
+            const skuImageIndexArr = inputSKUImageIndexValue.split(",");
+            let inputSKUPriceValue = rundata.inputSKUPrice.value.replaceAll("，", ",");
+            const skuPriceArr = inputSKUPriceValue.split(",");
+
+            if (skuPriceArr.length != skuImageIndexArr.length) { fail("SKU 价格个数和 SKU 主图序号个数对不上"); return await finish(); }
+            if (skuPriceArr.length != rundata.productModel.model.productSkcReqs[0].productSkuReqs.length) {
+                fail("SKU 价格个数和模板里的 SKU 个数对不上（模板 " + rundata.productModel.model.productSkcReqs[0].productSkuReqs.length + " 个，填了 " + skuPriceArr.length + " 个）");
+                return await finish();
+            }
+            if (skuImageIndexArr.some(x => Number(x) > Number(rundata.inputXQTCount.value))) { fail("SKU 主图序号超出了详情图范围"); return await finish(); }
+
+            const catId = getCatIdFromModel(rundata.productModel.model);
+            if (catId < 1) { fail("模板里的分类信息不完整，重新存一次模板"); return await finish(); }
+
+            // ---------- 尺码模板 ----------
+            if (rundata.productModel.model.sizeTemplateIds && rundata.productModel.model.sizeTemplateIds.length > 0) {
+                let getConfigData = readJSON(lsKey(mallId, "config:尺码设置"), {});
+                let sizespec = getConfigData["sizespec" + rundata.productModel.modelId];
+                if (!sizespec && rundata.productModel.sizespec) {
+                    const q = rundata.productModel.sizespec.result;
+                    const groups = q.sizeSpecDataVO.contentVO.meta.groups;
+                    const elements = q.sizeSpecDataVO.contentVO.meta.elements;
+                    const createSizeSpecBody = {
+                        name: "",
+                        content: {
+                            meta: { elements: [], groups: [] },
+                            records: q.sizeSpecDataVO.contentVO.records,
+                            generalSizeType: q.sizeSpecDataVO.contentVO.generalSizeType,
+                            localSizeSource: q.sizeSpecDataVO.contentVO.localSizeSource
+                        },
+                        catId: catId, groupId: groups.id, reusable: false, productCreateTime: null
+                    };
+                    elements.forEach(e => createSizeSpecBody.content.meta.elements.push({ id: e.id, name: e.name, unit: e.unit }));
+                    groups.forEach(g => createSizeSpecBody.content.meta.groups.push({ id: g.id, name: g.name }));
+                    const d = await postTemu("https://agentseller.temu.com/anniston-agent-seller/sizespec/createSizeSpec", createSizeSpecBody);
+                    if (!d.success) { fail("尺码模板创建失败：" + d.errorMsg); return await finish(); }
+                    sizespec = d.result.businessId;
+                    getConfigData["sizespec" + rundata.productModel.modelId] = sizespec;
+                    await saveConfig(mallId, "尺码设置", getConfigData);
+                }
+                rundata.productModel.model.sizeTemplateIds[0] = sizespec;
+                rundata.productModel.model.showSizeTemplateIds[0] = sizespec;
+            }
+
+            let inputImageWidthValue = Number(rundata.productModel.inputImageWidth) || 1200;
+            let inputImageHeightValue = Number(rundata.productModel.inputImageHeight) || 1200;
+
+            // ---------- 读表格 ----------
+            say("正在读表格……");
+            const imageMode = rundata.selectMode.value;
+            let getExcelContenData;
+            try {
+                getExcelContenData = await readExcelContent(rundata.inputExcelPath.files[0], mallId, imageMode);
+            } catch (e) {
+                fail("表格读不了：" + e.message);
+                return await finish();
+            }
+            rundata.imageFiles = Array.from(rundata.inputImagePath.files);
+            rundata.imageMode = imageMode;
+
+            // ---------- 打开账本，登记本批 ----------
+            const excelFile = rundata.inputExcelPath.files[0];
+            const folderName = (() => {
+                const f = rundata.imageFiles[0];
+                if (!f || !f.webkitRelativePath) return '';
+                const p = String(f.webkitRelativePath).split('/');
+                return p.length >= 2 ? p[0] : '';
+            })();
+            const batchKey = batchKeyOf(excelFile, folderName);
+
+            let db;
+            try {
+                db = await openLedger();
+            } catch (e) {
+                fail("本地记录库打不开（浏览器可能禁用了本地存储）：" + e.message);
+                return await finish();
+            }
+            await ensureBatch(db, mallId, batchKey, {
+                excelName: excelFile.name, folderName, mode: imageMode, action
+            });
+            const items = getExcelContenData.excelContent.map(r => ({
+                huohao: r[1], huohaoNew: r[4] || r[1], title: r[2],
+                folder: (getExcelContenData.folderMap || {})[r[1]] || ''
+            }));
+            let rows = await registerRows(db, mallId, batchKey, items);
+
+            const refresh = async () => {
+                rows = await loadRows(db, mallId, batchKey);
+                const s = summarize(rows);
+                if (ui.setStats) ui.setStats(s, rows);
+                return s;
+            };
+            await refresh();
+
+            const totalCount = rows.length;
+            rundata.totalCount = totalCount;
+
+            // 本次要处理哪些款
+            const todo = opts.onlyRetry
+                ? retryableRows(rows, action)
+                : rows.filter(r => decideRun(r, action).run);
+            const todoSet = new Set(todo.map(r => String(r.huohao)));
+
+            if (!todo.length) {
+                const s = summarize(rows);
+                const msg = s.uncertain > 0
+                    ? "没有可继续的款：有 " + s.uncertain + " 款回执不明，需要你到平台核对"
+                    : "这批没有需要处理的款";
+                say(msg);
+                return await finish();
+            }
+
+            let hitDailyLimit = false;
+            let handled = 0;
+
+            for (let index = 0; index < totalCount; index++) {
+                if (rundata.stopRequested) { say("已停止。已完成的不会丢，点「继续」可以从断点接着跑"); break; }
+                if (hitDailyLimit) break;
+
+                let row = rows[index];
+                if (!row) continue;
+                if (!todoSet.has(String(row.huohao))) continue;
+                handled++;
+
+                const huohao = row.huohao;
+                const huohaoNew = row.huohaoNew || huohao;
+                const decide = decideRun(row, action);
+
+                if (ui.setCurrent) ui.setCurrent(huohaoNew, handled, todo.length);
+                say((opts.onlyRetry ? "重跑 " : "处理 ") + handled + "/" + todo.length + "：" + huohaoNew);
+
+                // ---------- 排除货号 ----------
+                if (expHuohao.indexOf(huohao) > -1 || expHuohao.indexOf(huohaoNew) > -1) {
+                    row = Object.assign({}, row, { state: ROW_STATE.skipped, reason: "在排除名单里", updatedAt: Date.now() });
+                    await putRow(db, row); await refresh(); continue;
+                }
+
+                // ---------- 标题 ----------
+                let productName = row.title || "";
+                if (productName.length < 60 && rundata.productModel.title && rundata.productModel.title.length > 0) {
+                    productName = rundata.productModel.title.replace("${name}", productName);
+                }
+                if (productName.length < 60) {
+                    row = buildFailed(row, "标题太短（" + productName.length + " 字，至少 60 字），在表格里把标题写长一点");
+                    await putRow(db, row); await refresh(); continue;
+                }
+                if (NeedCheckTitle && sensitiveWordFiltering && sensitiveWordFiltering.length > 0) {
+                    const t = productName.replace(/\r? |\r/g, '').toLowerCase();
+                    const hit = sensitiveWordFiltering.find(w => t.includes(w));
+                    if (hit) {
+                        row = buildFailed(row, "标题里有敏感词「" + hit + "」，改一下表格里的标题");
+                        await putRow(db, row); await refresh(); continue;
+                    }
+                }
+
+                try {
+                    // ---------- 平台查重：店内已有这个货号 ----------
+                    if (ui.setStep) ui.setStep('check');
+                    const pq = await postTemu("https://agentseller.temu.com/visage-agent-seller/product/skc/pageQuery",
+                        { page: 1, pageSize: 20, skuExtCodes: [huohaoNew] });
+                    if (!pq.result) {
+                        row = buildFailed(row, "查店内是否已有这个货号时接口报错");
+                        await putRow(db, row); await refresh(); continue;
+                    }
+                    if (pq.result.total > 0 && pq.result.pageItems[0].removeStatus != 1) {
+                        row = Object.assign({}, row, {
+                            state: ROW_STATE.skipped, action,
+                            reason: "店内已经有这个货号了，没重复发", updatedAt: Date.now()
+                        });
+                        await putRow(db, row); await refresh(); continue;
+                    }
+
+                    // ---------- 图片 ----------
+                    row = Object.assign({}, row, { state: ROW_STATE.images, updatedAt: Date.now() });
+                    await putRow(db, row);
+
+                    let totalImageCount = Number(rundata.inputXQTCount.value);
+                    if (inputImageHeightValue != inputImageWidthValue) totalImageCount++;
+
+                    let fileInfo = [];
+                    for (let j = 0; j < totalImageCount; j++) {
+                        const materialName = huohao + "-" + (j + 1).toString().padStart(2, '0');
+                        fileInfo.push({ materialName, filename: materialName + ".jpg" });
+                    }
+                    try {
+                        fileInfo = await computeFileInfo(rundata, huohao, fileInfo, inputImageWidthValue, inputImageHeightValue, imageMode);
+                    } catch (e) {
+                        row = buildFailed(row, friendlyReason(e.message));
+                        await putRow(db, row); await refresh(); continue;
+                    }
+
+                    const images = [];
+                    let imgErr = '';
+                    for (let j = 0; j < totalImageCount; j++) {
+                        if (rundata.stopRequested) { imgErr = '__STOP__'; break; }
+                        const fi = fileInfo[j];
+                        const seq = j + 1;
+                        say("处理 " + huohaoNew + "：第 " + seq + "/" + totalImageCount + " 张图");
+                        if (ui.setStep) ui.setStep('images', { seq: seq, total: totalImageCount });
+                        try {
+                            // 平台按 MD5 查重：已存在的图直接拿地址，不重传字节
+                            const createData = await postTemu("https://agentseller.temu.com/phoenix-mms/material/create", {
+                                folderId: 0,
+                                createDetailList: [{ materialType: 1, materialMd5: fi.md5, materialName: fi.materialName }]
+                            });
+                            if (!createData || !createData.success) { imgErr = "第 " + seq + " 张图校验失败：" + ((createData && createData.errorMsg) || "接口没返回结果"); break; }
+                            const detail = createData.result.responseDetailList[0];
+                            let url = "";
+                            if (detail.alreadyExists) {
+                                url = detail.imgUrl;
+                            } else {
+                                const sig = await postTemu("https://agentseller.temu.com/general_auth/get_signature?sdk_version=js-0.0.40&tag_name=product-material-tag&scene_id=agent-seller",
+                                    { bucket_tag: "product-material-tag" });
+                                if (!sig || !sig.signature) { imgErr = "第 " + seq + " 张图拿上传许可失败"; break; }
+                                fi.signature = sig.signature;
+                                fi.materialid = detail.id;
+                                url = await storeImage(mallId, fi);
+                            }
+                            if (!url) { imgErr = "第 " + seq + " 张图上传后没拿到地址"; break; }
+                            images.push({ seq, md5: fi.md5, url });
+                            // 逐图落盘：中断后能看出传到第几张
+                            row = Object.assign({}, row, { images, updatedAt: Date.now() });
+                            await putRow(db, row);
+                        } catch (e) {
+                            imgErr = "第 " + seq + " 张图出错：" + friendlyReason(e.message);
+                            break;
+                        }
+                    }
+                    if (imgErr === '__STOP__') { say("已停止。点「继续」会从这一张图接着传"); break; }
+                    if (imgErr) {
+                        row = buildFailed(row, imgErr);
+                        await putRow(db, row); await refresh(); continue;
+                    }
+
+                    const allImageArr = images.map(x => x.url);
+
+                    // ---------- 草稿：能复用就复用 ----------
+                    if (ui.setStep) ui.setStep('draft');
+                    let draftId = reusableDraftId(row);
+                    if (!draftId) {
+                        const addData = await postTemu("https://agentseller.temu.com/visage-agent-seller/product/draft/add", { catId });
+                        if (!addData || !addData.success) {
+                            row = buildFailed(row, "建草稿失败：" + ((addData && addData.errorMsg) || "接口没返回结果"));
+                            await putRow(db, row); await refresh(); continue;
+                        }
+                        draftId = addData.result.productDraftId;
+                        row = Object.assign({}, row, { draftId: String(draftId), state: ROW_STATE.draft, updatedAt: Date.now() });
+                        await putRow(db, row);
+                    }
+
+                    // ---------- 组装提交体（与原脚本一致）----------
+                    // 每款独立复制，避免运行时的标题/图片/货号污染保存的模板。
+                    const body = JSON.parse(JSON.stringify(rundata.productModel.model));
+                    body.productDraftId = draftId;
+                    body.productName = productName;
+                    const sameSize = inputImageHeightValue == inputImageWidthValue;
+                    body.carouselImageUrls = sameSize
+                        ? allImageArr.slice(0, rundata.inputLBTCount.value)
+                        : allImageArr.slice(1, Number(rundata.inputLBTCount.value) + 1);
+                    body.productSkcReqs[0].previewImgUrls = body.carouselImageUrls;
+                    body.materialImgUrl = allImageArr[0];
+                    body.goodsLayerDecorationReqs = [];
+                    for (let i2 = sameSize ? 0 : 1; i2 < allImageArr.length; i2++) {
+                        body.goodsLayerDecorationReqs.push({
+                            floorId: null, lang: "zh", key: "DecImage", type: "image",
+                            priority: sameSize ? i2 : i2 - 1,
+                            contentList: [{ imgUrl: allImageArr[i2], height: inputImageHeightValue, width: inputImageWidthValue }]
+                        });
+                    }
+                    body.productSkcReqs[0].extCode = huohaoNew;
+                    for (let i3 = 0; i3 < body.productSkcReqs[0].productSkuReqs.length; i3++) {
+                        body.productSkcReqs[0].productSkuReqs[i3].thumbUrl = sameSize
+                            ? allImageArr[skuImageIndexArr[i3] - 1]
+                            : allImageArr[skuImageIndexArr[i3]];
+                        body.productSkcReqs[0].productSkuReqs[i3].extCode = huohaoNew;
+                        body.productSkcReqs[0].productSkuReqs[i3].supplierPrice = Math.round(Number(skuPriceArr[i3]) * 100 * PriceMultiple);
+                    }
+
+                    // ---------- 写前意图：先落盘，再发请求 ----------
+                    row = buildIntent(row, action, draftId);
+                    await putRow(db, row);
+                    say((action === "submit" ? "正在上架 " : "正在存草稿 ") + huohaoNew);
+                    if (ui.setStep) ui.setStep('submit', { action: action });
+
+                    let addData;
+                    try {
+                        addData = await postTemu(finalSubmitURL, body, false);
+                    } catch (e) {
+                        // 请求发出去了但没拿到回执：不能当失败重发，标待核对
+                        row = Object.assign({}, row, {
+                            state: ROW_STATE.uncertain,
+                            reason: "提交请求中断，没收到回执。已停止重发，请到平台核对这一款到底成没成",
+                            updatedAt: Date.now()
+                        });
+                        await putRow(db, row); await refresh(); continue;
+                    }
+
+                    if (addData && addData.success) {
+                        row = buildDone(row, action, action === "submit" ? "上架成功" : "草稿已保存");
+                        await putRow(db, row);
+                        if (action === "submit") console.log(getNowStr() + " 上架成功：", huohaoNew);
+                        else console.log(getNowStr() + " 保存草稿成功：", huohaoNew);
+                    } else {
+                        const msg = (addData && addData.errorMsg) || "接口没返回结果";
+                        // 失败保留草稿（原来会删掉，续跑时就没法复用了）
+                        row = buildFailed(row, friendlyReason(msg));
+                        await putRow(db, row);
+                        console.log("提交失败：", huohaoNew, msg);
+                        if (/已超出当日发品限制|已超出今日发品数量限制|创建商品数量超过当日额度|创建商品数量达到上限/.test(msg)) {
+                            hitDailyLimit = true;
+                            localStorage.setItem('limitDateForUpload' + mallId, getTodayStr());
+                        }
+                    }
+                    await refresh();
+                } catch (error) {
+                    console.error('Error:', error);
+                    row = buildFailed(row, friendlyReason(error && error.message));
+                    try { await putRow(db, row); } catch (e2) { console.log(e2); }
+                    await refresh();
+                }
+            }//for
+
+            const s = await refresh();
+            if (hitDailyLimit) {
+                say("今天的发品额度用完了，已停在断点。明天打开面板点「继续」就能接着跑");
+            } else if (s.uncertain > 0) {
+                say("跑完了。有 " + s.uncertain + " 款回执不明，需要你到平台核对，脚本不会自动重发");
+            } else if (s.failed > 0) {
+                say("跑完了，有 " + s.failed + " 款失败。点「只重跑失败项」就行，成功的不会重来");
+            } else {
+                say("全部完成");
+            }
+            if (ui.setFinished) ui.setFinished(s, rows);
+            await finishAutoUploadTask(rundata.autoUploadTaskTableid, totalCount, s.done);
+            await finish();
+        } catch (e) {
+            console.error(e);
+            fail("出错了：" + (e && e.message ? e.message : e));
+            await finish();
+        }
+    }
+
+    // 人工核对后：把待核对的款标成已完成（只改本地记录，不重发请求）
+    async function confirmUncertain(rundata, huohao) {
+        const excelFile = rundata.inputExcelPath.files[0];
+        const folderName = (() => {
+            const f = (rundata.imageFiles || [])[0];
+            if (!f || !f.webkitRelativePath) return '';
+            const p = String(f.webkitRelativePath).split('/');
+            return p.length >= 2 ? p[0] : '';
+        })();
+        const db = await openLedger();
+        const key = batchKeyOf(excelFile, folderName);
+        let row = await getRow(db, mallId, key, huohao);
+        if (!row) return false;
+        await putRow(db, buildConfirmed(row, "人工确认已完成"));
+        return true;
+    }
+
+    // 把接口原文翻译成人话
+    function friendlyReason(msg) {
+        const m = String(msg == null ? '' : msg);
+        if (!m) return "不知道哪里出错，点了重试还是这样就把这条发给开发者";
+        if (/已超出当日发品限制|已超出今日发品数量限制|创建商品数量超过当日额度|创建商品数量达到上限/.test(m))
+            return "今天的发品额度用完了，明天再继续";
+        if (/缺图/.test(m)) return m;
+        if (/歧义/.test(m)) return m;
+        if (/标题太短/.test(m)) return m;
+        if (/敏感词/.test(m)) return m;
+        if (/Failed to fetch|NetworkError|network error|ERR_/i.test(m))
+            return "网络断了。点「继续」会从这一步接着跑，不会重传已传好的图";
+        if (/timeout|timed out/i.test(m)) return "请求超时了。点「继续」会从这一步接着跑";
+        if (/登录|login|未登录|401|403/i.test(m)) return "店铺登录掉了，重新登录 TEMU 后点「继续」";
+        if (/图片转换失败/.test(m)) return "这张图读不了（可能不是图片或已损坏），换一张试试";
+        return m;
+    }
+
+    function getTodayStr() {
+        // 创建一个Date对象，表示当前日期和时间
+        const today = new Date();
+
+        // 获取年、月、日
+        const year = today.getFullYear(); // 获取完整的年份，例如2024
+        const month = today.getMonth() + 1; // 获取月份，注意月份是从0开始的，所以需要加1，并补零
+        const day = today.getDate(); // 获取日期，并补零
+
+        return year * 10000 + month * 100 + day;
+    }
+    function getNowStr() {
+        // 创建一个Date对象，表示当前日期和时间
+        const today = new Date();
+
+        // 获取年、月、日
+        const year = today.getFullYear(); // 获取完整的年份，例如2024
+        const month = today.getMonth() + 1; // 获取月份，注意月份是从0开始的，所以需要加1，并补零
+        const day = today.getDate(); // 获取日期，并补零
+        const hour = today.getHours();
+        const minute = today.getMinutes();
+        const second = today.getSeconds();
+
+        return (year + "-" + month + "-" + day) + " " + (hour + ":" + minute + ":" + second);
+    }
+    function getCatIdFromModel(model) {
+        for (let i = 10; i > 0; i--) {
+            if (model["cat" + i + "Id"] > 0) return model["cat" + i + "Id"];
+        }
+        return 0;
+    }
+    function isBoolean(value) {
+        return typeof value === 'boolean';
+    }
+})();
