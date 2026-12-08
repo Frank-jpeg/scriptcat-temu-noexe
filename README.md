@@ -25,7 +25,7 @@ TEMU ScriptCat 自改版脚本，去掉本地下载器依赖，并支持 GitHub 
 - TEMU实拍图直传-自改版批量版: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu%E5%AE%9E%E6%8B%8D%E5%9B%BE%E7%9B%B4%E4%BC%A0%E8%87%AA%E6%94%B9%E7%89%88%E6%89%B9%E9%87%8F%E7%89%88.user.js
   - 说明文档：[TEMU实拍图直传-自改版批量版-说明.md](TEMU%E5%AE%9E%E6%8B%8D%E5%9B%BE%E7%9B%B4%E4%BC%A0-%E8%87%AA%E6%94%B9%E7%89%88%E6%89%B9%E9%87%8F%E7%89%88-%E8%AF%B4%E6%98%8E.md)（与「合规中心-实拍图-自改版」的区别、接口协议、未验证项）
 - 商品上架全托版自改版: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
-  - 说明文档：[商品上架全托版自改版-说明.md](%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88-%E8%AF%B4%E6%98%8E.md)（改造依据、两种图片模式、已验证与未验证项）
+  - 说明文档：[商品上架全托版自改版-说明.md](%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88-%E8%AF%B4%E6%98%8E.md)（模板、两种图片模式、草稿核验与异常处理）；[构建与维护](docs/listing-maintenance.md)。同批最多 2 款 × 每款 6 图，商品写请求逐款执行。
 
 以后修改脚本时提高 `@version` 并推送到 GitHub，ScriptCat 的“检查更新”即可更新。
 
