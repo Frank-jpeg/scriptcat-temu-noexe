@@ -1,12 +1,12 @@
 // ==UserScript==
-// @name         商品上架全托版自改版 v1.7.11
+// @name         商品上架全托版自改版 v1.7.12
 // @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
 // @description  上架商品（全托管）；断点续传、可续跑失败项；表格/图片/模板在浏览器内处理，不依赖杨总下载器
 // @author       TonyTonyYang（改造：去除下载器依赖 + 续传）
 // @match        https://agentseller.temu.com/goods/list*
 // @match        https://agentseller.temu.com/goods/edit*
 // @grant        none
-// @version      1.7.11
+// @version      1.7.12
 // @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // ==/UserScript==
@@ -84,7 +84,7 @@ function recoverState(row) {
     if (row.state === ROW_STATE.submitting) {
         return Object.assign({}, row, {
             state: ROW_STATE.uncertain,
-            reason: row.reason || '上次提交没有收到回执，已停止自动重发，请到平台核对后再决定',
+            reason: row.reason || '上次没能确认提交结果，请先按货号查看草稿箱或商品列表',
             updatedAt: Date.now()
         });
     }
@@ -193,7 +193,7 @@ function listingResultsCsv(rows, run) {
         if (/^[\s]*[=+@-]|^[\t\r\n]/.test(s)) s="'"+s;
         return '"'+s.replace(/"/g,'""')+'"';
     };
-    const data=[['商品文件夹或原货号','提交货号','本次操作','本次结果','本次原因','本次判定时间（北京时间）','账本操作','账本状态','草稿 ID','SPU ID','账本原因或结果','草稿保存成功时间（北京时间）','上架提交成功时间（北京时间）']];
+    const data=[['商品文件夹或原货号','提交货号','本次操作','本次结果','本次原因','本次处理时间（北京时间）','最近一次操作','已记录的结果','草稿 ID','SPU ID','结果说明','草稿保存成功时间（北京时间）','上架提交成功时间（北京时间）']];
     for (const raw of rows) {
         const r=recoverState(raw), attempt=run?.get(r.huohao);
         // 老版本 buildDone 只在确认成功时以这些固定原因写 updatedAt。人工确认时间不能用作平台回执时间。
@@ -358,7 +358,7 @@ function buildConfirmed(row, note) {
 }
 
     // 由 build.py 注入，与脚本头 @version 保持一致。
-    const SCRIPT_VERSION = '1.7.11';
+    const SCRIPT_VERSION = '1.7.12';
     // ===== 图片规则 / SKU 配置：统一给界面与执行前校验使用 =====
     function listingSkus(productModel) {
         const skcs = productModel && productModel.model && productModel.model.productSkcReqs;
@@ -2591,7 +2591,7 @@ async function captureTemplate(productId, name) {
             try {
                 db = await openLedger();
             } catch (e) {
-                fail("本地记录库打不开（浏览器可能禁用了本地存储）：" + e.message);
+                fail("读不到上次的上传记录，请检查浏览器是否允许保存数据：" + e.message);
                 return await finish();
             }
             await ensureBatch(db, mallId, batchKey, {
@@ -2629,23 +2629,29 @@ async function captureTemplate(productId, name) {
             const record = (r,status,reason,at=Date.now()) => runRows.set(r.huohao,{action,status,reason,at});
             for (const r of rows) {
                 if (queued.has(r.huohao)) record(r,'未处理','尚未开始',null);
-                else if (recoverState(r).state===ROW_STATE.uncertain) record(r,'待核对','此前回执不明，未重发');
-                else record(r,'跳过',r.state===ROW_STATE.done?'此前已完成相同操作，本次未重复提交':(r.reason || '此前已跳过'));
+                else if (recoverState(r).state===ROW_STATE.uncertain) record(r,'待核对','上次没确认成功，请按货号查看草稿箱或商品列表');
+                else record(r,'跳过',r.state===ROW_STATE.done?(action==='save'?'重复，已经存过草稿':'重复，已经提交上架'):(r.reason || '上次已跳过'));
             }
             ui.setRunRows?.(runRows);
             const history = summarize(rows.filter(r => !queued.has(r.huohao)));
-            let savedNow = 0, skippedNow = 0;
+            let savedNow = 0, duplicate = history.done, excluded = 0, otherSkipped = 0;
+            for (const r of rows) if (!queued.has(r.huohao) && r.state===ROW_STATE.skipped) {
+                if (r.reason?.includes('店内已经有这个货号')) duplicate++;
+                else if (r.reason?.includes('排除名单')) excluded++;
+                else otherSkipped++;
+            }
             const reportRun = () => {
-                const parts = [(action === 'save' ? '本次存草稿成功 ' : '本次上架成功 ') + savedNow + ' 款'];
-                if (history.done) parts.push('此前已完成 ' + history.done + ' 款，本次跳过');
-                if (skippedNow) parts.push('本次按货号规则跳过 ' + skippedNow + ' 款');
-                if (history.skipped) parts.push('此前已跳过 ' + history.skipped + ' 款');
-                if (history.uncertain) parts.push('此前待核对 ' + history.uncertain + ' 款，未重发');
+                const parts = [];
+                if (savedNow) parts.push(action==='save'?'已存 '+savedNow+' 款草稿':savedNow+' 款已提交上架');
+                if (duplicate) parts.push(duplicate+' 款重复，已跳过');
+                if (excluded) parts.push(excluded+' 款在排除名单里，已跳过');
+                if (otherSkipped) parts.push(otherSkipped+' 款上次已跳过');
+                if (history.uncertain) parts.push(history.uncertain+' 款需要核对，请按货号查看草稿箱或商品列表');
                 ui.setRunResult?.(parts.join('；'));
             };
             reportRun();
             if (!todo.length) {
-                say('本次未上传图片，也未提交商品。' + (history.uncertain ? '请先到平台核对待核对的款。' : ''));
+                say('');
                 return await finish();
             }
 
@@ -2677,7 +2683,7 @@ async function captureTemplate(productId, name) {
                 // ---------- 排除货号 ----------
                 if (expHuohao.indexOf(huohao) > -1 || expHuohao.indexOf(huohaoNew) > -1) {
                     row = Object.assign({}, row, { state: ROW_STATE.skipped, reason: "在排除名单里", updatedAt: Date.now() });
-                    await terminal(row); skippedNow++; reportRun(); await refresh(); return;
+                    await terminal(row); excluded++; reportRun(); await refresh(); return;
                 }
 
                 // ---------- 标题 ----------
@@ -2712,7 +2718,7 @@ async function captureTemplate(productId, name) {
                             state: ROW_STATE.skipped, action,
                             reason: "店内已经有这个货号了，没重复发", updatedAt: Date.now()
                         });
-                        await terminal(row); skippedNow++; reportRun(); await refresh(); return;
+                        await terminal(row); duplicate++; reportRun(); await refresh(); return;
                     }
 
                     // ---------- 图片 ----------
@@ -2796,7 +2802,7 @@ async function captureTemplate(productId, name) {
                             addData=await platform("https://agentseller.temu.com/visage-agent-seller/product/draft/add",{catId});
                             if(typeof addData?.success!=='boolean' || (addData.success && !addData.result?.productDraftId)) throw new Error('缺少草稿号');
                         } catch(e){
-                            row={...row,state:ROW_STATE.uncertain,reason:'建草稿回执不明确，请先到草稿箱核对，不自动重建',updatedAt:Date.now()};
+                            row={...row,state:ROW_STATE.uncertain,reason:'没查到建草稿的结果，请先到草稿箱按货号查一下',updatedAt:Date.now()};
                             await terminal(row);await refresh();return;
                         }
                         if (!addData || !addData.success) {
@@ -2826,7 +2832,7 @@ async function captureTemplate(productId, name) {
                         // 请求发出去了但没拿到回执：不能当失败重发，标待核对
                         row = Object.assign({}, row, {
                             state: ROW_STATE.uncertain,
-                            reason: "提交请求中断，没收到回执。已停止重发，请到平台核对这一款到底成没成",
+                            reason: "提交时断线了，请先按货号查看草稿箱或商品列表，别重复提交",
                             updatedAt: Date.now()
                         });
                         await terminal(row); await refresh(); return;
@@ -2879,14 +2885,14 @@ async function captureTemplate(productId, name) {
                 } finally { if(runRows.get(item.huohao)?.status==='处理中') record(item,'未完成','中断或停止，未确认完成'); ui.clearProductStep?.(huohaoNew); }
             });
 
-            for (const r of todo) if (runRows.get(r.huohao)?.status==='未处理') record(r,'未处理','本次停止领取新款');
+            for (const r of todo) if (runRows.get(r.huohao)?.status==='未处理') record(r,'未处理','已停止，这款还没开始');
             const s = await refresh();
             if (hitDailyLimit) {
-                say("今天的发品额度用完了，已停在断点。明天打开面板点「继续」就能接着跑");
-            } else if(hitRateLimit) { say('平台限流，已停止领取新款；稍后可点继续');
-            } else if(rundata.stopRequested) { say('已停止，本批未完成的款可继续');
+                say("今天的发品额度用完了。明天用同一张表再开始就行");
+            } else if(hitRateLimit) { say('平台提示操作太频繁，已暂停。稍后用同一张表再开始');
+            } else if(rundata.stopRequested) { say('已停止。下次用同一张表，会接着处理没完成的款');
             } else if (s.uncertain > 0) {
-                say("跑完了。有 " + s.uncertain + " 款回执不明，需要你到平台核对，脚本不会自动重发");
+                say("跑完了。有 " + s.uncertain + " 款没能确认结果，请按货号查看草稿箱或商品列表");
             } else if (s.failed > 0) {
                 say("跑完了，有 " + s.failed + " 款失败。点「只重跑失败项」就行，成功的不会重来");
             } else {
