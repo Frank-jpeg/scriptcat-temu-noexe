@@ -1,12 +1,12 @@
 // ==UserScript==
-// @name         商品上架全托版自改版 v1.7.1
+// @name         商品上架全托版自改版 v1.7.2
 // @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
 // @description  上架商品（全托管）；断点续传、可续跑失败项；表格/图片/模板在浏览器内处理，不依赖杨总下载器
 // @author       TonyTonyYang（改造：去除下载器依赖 + 续传）
 // @match        https://agentseller.temu.com/goods/list*
 // @match        https://agentseller.temu.com/goods/edit*
 // @grant        none
-// @version      1.7.1
+// @version      1.7.2
 // @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // ==/UserScript==
@@ -373,6 +373,15 @@ function buildConfirmed(row, note) {
         return Array.isArray(list) && list.length > 0 && list.every((v, i) => Number(v) === i + 1);
     }
 
+    // 模板原商品的图片张数（存模板时记录）。老模板没有这份数据，返回 0 表示“未知，按当前款实际张数”。
+    function tplImageCount(p) {
+        const t = p && p.tplImageCount, n = v => {
+            const num = Number(v);
+            return Number.isInteger(num) && num > 0 ? num : 0;
+        };
+        return { carousel: n(t && t.carousel), detail: n(t && t.detail) };
+    }
+
     // 面板设置 -> 读取：缺项保持空白，不把第一个 SKU 的价格复制给其他 SKU。
     // 旧模板只有数量字段时，按「从第 1 张起连续取 N 张」还原成序号列表。
     function listingSettingsFromModel(p) {
@@ -393,6 +402,7 @@ function buildConfirmed(row, note) {
             material: String(parseSeq(p && p.inputMaterialImage)[0] || 1),
             autoCarousel: isAutoSeq(carouselList),
             autoDetail: isAutoSeq(detailList),
+            tplImages: tplImageCount(p),
             skus: listingSkus(p).map((_, i) => ({
                 image: images[i] && Number.isInteger(Number(images[i])) && Number(images[i]) > 0 ? String(Number(images[i])) : '',
                 price: prices[i] || ''
@@ -639,7 +649,9 @@ function buildConfirmed(row, note) {
                 row.appendChild(el('div', 'font-size:11px;color:' + C.sub + ';margin-top:3px;line-height:1.6;',
                     (when || '时间未记录') + ' · ' + (skus.length ? skus.length + ' 个规格' : '无可用规格（多 SKC 模板不能用）')));
                 row.appendChild(el('div', 'font-size:11px;color:' + C.text + ';margin-top:2px;line-height:1.6;word-break:break-all;',
-                    '轮播 ' + (s.carousel || '未设') + '｜详情 ' + (s.autoDetail ? '自动按张数' : (s.detail || '未设')) + '｜素材 ' + (s.material || '未设')));
+                    '轮播 ' + (s.autoCarousel && s.tplImages.carousel ? '跟模板 ' + s.tplImages.carousel + ' 张' : (s.carousel || '未设')) +
+                    '｜详情 ' + (s.autoDetail && s.tplImages.detail ? '跟模板 ' + s.tplImages.detail + ' 张' : (s.autoDetail ? '按实际张数' : (s.detail || '未设'))) +
+                    '｜素材 ' + (s.material || '未设')));
                 const prices = s.skus.map(v => v.price).filter(Boolean);
                 row.appendChild(el('div', 'font-size:11px;color:' + C.sub + ';margin-top:2px;line-height:1.6;word-break:break-all;',
                     prices.length ? '价格 ' + prices.slice(0, 4).map(v => '¥' + v).join(' / ') + (prices.length > 4 ? ' 等 ' + prices.length + ' 个' : '')
@@ -665,8 +677,8 @@ function buildConfirmed(row, note) {
                     const open = detailBox.style.display !== 'none';
                     if (!open) {
                         detailBox.replaceChildren();
-                        detailBox.appendChild(el('div', '', '轮播图：' + (s.carousel || '未设置')));
-                        detailBox.appendChild(el('div', '', '详情图：' + (s.autoDetail ? '自动按当前款图片张数填（可改）' : (s.detail || '未设置'))));
+                        detailBox.appendChild(el('div', '', '轮播图：' + (s.autoCarousel && s.tplImages.carousel ? '跟模板原图 ' + s.tplImages.carousel + ' 张（文件夹不够会自动减）' : (s.carousel || '未设置'))));
+                        detailBox.appendChild(el('div', '', '详情图：' + (s.autoDetail && s.tplImages.detail ? '跟模板原图 ' + s.tplImages.detail + ' 张（文件夹不够会自动减）' : (s.autoDetail ? '按当前款实际张数填（可改）' : (s.detail || '未设置')))));
                         detailBox.appendChild(el('div', '', '素材图：' + (s.material ? '第 ' + pad2(s.material) + ' 张' : '未设置')));
                         if (!skus.length) detailBox.appendChild(el('div', 'color:' + C.red + ';', '没有可用规格：只支持一个 SKC，多 SKC 模板不能用'));
                         skus.forEach((_, i) => {
@@ -862,7 +874,7 @@ function buildConfirmed(row, note) {
         const updateRule = () => {
             const l = parseSeq(rundata.inputCarouselSeq.value), d = parseSeq(rundata.inputDetailSeq.value), m = parseSeq(rundata.inputMaterialSeq.value);
             const autoNote = (rundata.inputDetailSeq.dataset.auto === '1' || rundata.inputCarouselSeq.dataset.auto === '1')
-                ? '（序号已按当前款实际图片张数填好，可手改）' : '';
+                ? '（已按模板原图的 ' + (tplImageCount(rundata.productModel).detail || '实际') + ' 张填好，文件夹里不够会自动减，可手改）' : '';
             ruleNote.textContent = '轮播 ' + (l.length ? l.map(nn).join('、') : '未填') +
                 '；详情 ' + (d.length ? d.map(nn).join('、') : '未填') +
                 '；素材 ' + (m.length ? nn(m[0]) : '未填') + '。' + autoNote +
@@ -1013,12 +1025,16 @@ function buildConfirmed(row, note) {
                     }
                     if (count >= 1) {
                         const detailInput = rundata.inputDetailSeq, carouselInput = rundata.inputCarouselSeq;
+                        // 默认张数：模板记录了几张就用几张，文件夹不够时按实际张数降级
+                        const tpl = tplImageCount(rundata.productModel);
+                        const detailTarget = Math.min(tpl.detail || count, count);
+                        const carouselTarget = Math.min(tpl.carousel || Math.min(5, detailTarget), detailTarget);
                         if (!parseSeq(detailInput.value).length || detailInput.dataset.auto === '1') {
-                            detailInput.value = Array.from({ length: count }, (_, i) => i + 1).join('#');
+                            detailInput.value = Array.from({ length: detailTarget }, (_, i) => i + 1).join('#');
                             detailInput.dataset.auto = '1';
                         }
                         if (!parseSeq(carouselInput.value).length || carouselInput.dataset.auto === '1') {
-                            carouselInput.value = Array.from({ length: Math.min(5, count) }, (_, i) => i + 1).join('#');
+                            carouselInput.value = Array.from({ length: carouselTarget }, (_, i) => i + 1).join('#');
                             carouselInput.dataset.auto = '1';
                         }
                         if (!parseSeq(rundata.inputMaterialSeq.value).length) rundata.inputMaterialSeq.value = '1';
@@ -1663,9 +1679,24 @@ function stripIds(value) {
     return value;
 }
 
+// 原商品的图片张数：轮播一张列表，详情按每个装饰层的图数累加。
+// 只用来给面板做默认值，图片本身不会带进模板（已被 STRIP_KEYS 清掉）。
+function countTemplateImages(queryResult) {
+    const arr = v => (Array.isArray(v) ? v : []);
+    const carousel = arr(queryResult && queryResult.carouselImageUrls).filter(Boolean).length;
+    let detail = 0;
+    arr(queryResult && queryResult.goodsLayerDecorationReqs).forEach(req => {
+        if (!req) return;
+        const list = arr(req.contentList).filter(c => c && (c.imgUrl || c.imageUrl));
+        detail += list.length || (req.imgUrl || req.imageUrl ? 1 : 0);
+    });
+    return { carousel, detail };
+}
+
 function buildTemplateModel(queryResult) {
     if (!queryResult || typeof queryResult !== 'object') throw new Error('编辑页数据为空');
     const model = stripIds(queryResult);
+    const defaultImages = countTemplateImages(queryResult);
 
     // 类目：categories.catN.catId -> catNId
     const categories = queryResult.categories || {};
@@ -1714,7 +1745,7 @@ function buildTemplateModel(queryResult) {
     model.productName = '';
     model.productDraftId = null;
 
-    return { model, catId, skuCount: skuList.length, defaultPricesCents };
+    return { model, catId, skuCount: skuList.length, defaultPricesCents, defaultImages };
 }
 
 
@@ -1828,7 +1859,11 @@ async function computeFileInfo(rundata, huohao, fileInfo, width, height, mode) {
 async function captureTemplate(productId, name) {
     const d = await postTemu("https://agentseller.temu.com/visage-agent-seller/product/query", { productId: Number(productId), productEditTaskUid: "" });
     if (!d.success || !d.result) throw new Error(d.errorMsg || '读取商品数据失败');
-    const { model, catId, skuCount, defaultPricesCents } = buildTemplateModel(d.result);
+    const { model, catId, skuCount, defaultPricesCents, defaultImages } = buildTemplateModel(d.result);
+    // 模板原商品的图片张数：面板默认就按这个数填，和模板保持一致
+    const tplCarousel = Math.min(Math.max(Number(defaultImages && defaultImages.carousel) || 0, 1), 10);
+    const tplDetail = Math.max(Number(defaultImages && defaultImages.detail) || 0, tplCarousel, 1);
+    const seqOf = n => Array.from({ length: n }, (_, i) => i + 1).join('#');
     // 模板原价（分）换算成面板默认值：先把核价倍数除掉，提交时再乘回去，避免价格翻倍
     let priceMultiple = 1;
     try {
@@ -1845,11 +1880,13 @@ async function captureTemplate(productId, name) {
         text: name || ('模板-' + productId),
         value: name || ('模板-' + productId),
         title: '',
-        inputLBTCount: 5,
-        inputXQTCount: 5,
-        inputLBTImages: '1#2#3#4#5',
-        inputXQTImages: '',
+        inputLBTCount: tplCarousel,
+        inputXQTCount: tplDetail,
+        inputLBTImages: seqOf(tplCarousel),
+        inputXQTImages: seqOf(tplDetail),
         inputMaterialImage: '1',
+        // 模板原商品的图片张数，选完文件夹后作为默认值的上限
+        tplImageCount: { carousel: tplCarousel, detail: tplDetail },
         inputImageWidth: 1200,
         inputImageHeight: 1200,
         inputSKCIndex: 1,
