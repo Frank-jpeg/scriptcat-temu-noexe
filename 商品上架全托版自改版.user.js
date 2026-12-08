@@ -1,12 +1,12 @@
 // ==UserScript==
-// @name         商品上架全托版自改版 v1.7.9
+// @name         商品上架全托版自改版 v1.7.10
 // @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
 // @description  上架商品（全托管）；断点续传、可续跑失败项；表格/图片/模板在浏览器内处理，不依赖杨总下载器
 // @author       TonyTonyYang（改造：去除下载器依赖 + 续传）
 // @match        https://agentseller.temu.com/goods/list*
 // @match        https://agentseller.temu.com/goods/edit*
 // @grant        none
-// @version      1.7.9
+// @version      1.7.10
 // @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // ==/UserScript==
@@ -352,7 +352,7 @@ function buildConfirmed(row, note) {
 }
 
     // 由 build.py 注入，与脚本头 @version 保持一致。
-    const SCRIPT_VERSION = '1.7.9';
+    const SCRIPT_VERSION = '1.7.10';
     // ===== 图片规则 / SKU 配置：统一给界面与执行前校验使用 =====
     function listingSkus(productModel) {
         const skcs = productModel && productModel.model && productModel.model.productSkcReqs;
@@ -488,127 +488,67 @@ function buildConfirmed(row, note) {
         const box = rundata.container;
         box.id = 'temuListingWizard';
         box.__rundata = rundata;
-        box.style.cssText = 'z-index:99999;position:fixed;top:70px;right:16px;width:430px;max-height:82vh;overflow-y:auto;' +
-            'background:' + C.bg + ';border-radius:16px;padding:14px;box-shadow:0 8px 30px rgba(0,0,0,.18);' +
-            'font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;font-size:13px;color:' + C.text + ';';
-
-        // ---------- 标题栏：按住可拖动，右侧按钮收成抽屉 ----------
-        const head = el('div', 'display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;cursor:move;user-select:none;-webkit-user-select:none;');
-        head.className = 'wz-head';
-        const headLeft = el('div', 'display:flex;align-items:center;gap:6px;min-width:0;');
-        const grip = el('span', 'color:#c7c7cc;font-size:15px;line-height:1;', '⠿');
-        grip.className = 'wz-grip';
-        const titleEl = el('div', 'font-size:16px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;', '批量上架 v' + SCRIPT_VERSION + ' · ' + (mallName || ''));
+        box.style.cssText = 'display:block;'; // 双击 Ctrl 的旧入口仍可整体隐藏（包括遮罩）
+        const shade = el('div'); shade.className = 'wz-shade'; shade.setAttribute('aria-hidden','true');
+        const panel = el('section'); panel.className = 'wz-panel';
+        panel.setAttribute('aria-label','批量上架');
+        const head = el('div'); head.className = 'wz-head';
+        const titleEl = el('div', '', '批量上架 v' + SCRIPT_VERSION + ' · ' + (mallName || ''));
         titleEl.className = 'wz-title';
-        headLeft.appendChild(grip);
-        headLeft.appendChild(titleEl);
-        head.appendChild(headLeft);
-        const btnHide = el('button', 'border:none;background:' + C.bg + ';color:' + C.blue + ';font-size:13px;cursor:pointer;padding:5px 10px;border-radius:8px;flex:0 0 auto;', '收起');
-        btnHide.className = 'wz-hide';
-        head.appendChild(btnHide);
-        box.appendChild(head);
-
-        const body = el('div', '');
-        body.className = 'wz-body';
-        box.appendChild(body);
-
-        // 抽屉样式：收起后贴右边缘变成一条竖把手
+        const summary = el('span', '', '尚未开始'); summary.className = 'wz-summary';
+        const btnHide = el('button'); btnHide.type = 'button'; btnHide.className = 'wz-hide';
+        const body = el('div'); body.className = 'wz-body';
+        head.append(titleEl, summary, btnHide); panel.append(head,body); box.append(shade,panel);
         if (!document.getElementById('temuWizardStyle')) {
-            const st = document.createElement('style');
-            st.id = 'temuWizardStyle';
-            st.textContent =
-                '#temuListingWizard{box-sizing:border-box;max-width:calc(100vw - 24px);}' +
-                '#temuListingWizard input,#temuListingWizard select,#temuListingWizard button{font-family:inherit;box-sizing:border-box;}' +
-                '#temuListingWizard .wz-settings input:not([type=hidden]),#temuListingWizard .wz-settings select{float:none!important;min-width:0!important;max-width:100%!important;}' +
-                '#temuListingWizard input[type=hidden]{display:none!important;}' +
-                '#temuListingWizard .wz-settings label{white-space:normal!important;line-height:1.5;}' +
-                '#temuListingWizard.wz-collapsed{width:38px!important;max-height:none!important;overflow:hidden!important;' +
-                'padding:12px 4px!important;border-radius:12px 0 0 12px!important;right:0!important;left:auto!important;' +
-                'top:50%!important;transform:translateY(-50%);cursor:pointer;box-shadow:-4px 0 16px rgba(0,0,0,.16)!important;}' +
-                '#temuListingWizard.wz-collapsed .wz-body{display:none!important;}' +
-                '#temuListingWizard.wz-collapsed .wz-head{flex-direction:column;gap:10px;margin:0!important;cursor:pointer;}' +
-                '#temuListingWizard.wz-collapsed .wz-title{writing-mode:vertical-rl;letter-spacing:3px;font-size:13px;' +
-                'font-weight:600;max-height:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}' +
-                '#temuListingWizard.wz-collapsed .wz-grip{display:none;}' +
-                '#temuListingWizard.wz-collapsed .wz-hide{writing-mode:vertical-rl;letter-spacing:2px;padding:8px 4px;font-size:12px;background:transparent;}';
+            const st = el('style'); st.id = 'temuWizardStyle';
+            st.textContent = `
+#temuListingWizard{position:fixed;inset:0;z-index:99999;font:13px/1.45 -apple-system,BlinkMacSystemFont,"Microsoft YaHei",sans-serif;color:#192c42;}
+#temuListingWizard .wz-shade{position:absolute;inset:0;background:rgba(16,32,50,.42);}
+#temuListingWizard .wz-panel{position:absolute;inset:0;margin:auto;width:min(1280px,calc(100% - 40px));height:min(940px,calc(100% - 40px));display:flex;flex-direction:column;background:#f2f5f8;border:1px solid #d6dfe7;border-radius:16px;overflow:hidden;box-shadow:0 20px 90px #10243840;box-sizing:border-box;}
+#temuListingWizard .wz-head{display:flex;align-items:center;gap:12px;flex:none;padding:13px 20px;border-bottom:1px solid #d6dfe7;background:#fff;}
+#temuListingWizard .wz-title{font-size:17px;font-weight:700;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+#temuListingWizard .wz-summary{margin-left:auto;color:#285777;background:#edf4f8;border-radius:6px;padding:4px 9px;white-space:nowrap;font-variant-numeric:tabular-nums;}
+#temuListingWizard .wz-hide{cursor:pointer;border:1px solid #c8d4de;border-radius:7px;color:#244156;background:white;padding:5px 12px;white-space:nowrap;}
+#temuListingWizard .wz-body{min-height:0;overflow:auto;overscroll-behavior:contain;display:grid;grid-template-columns:minmax(290px,1fr) minmax(0,1.8fr);grid-template-areas:"progress progress" "model settings" "files settings" "action settings" ". settings";align-content:start;gap:12px;padding:16px;}
+#temuListingWizard .wz-body>div{min-width:0;margin:0!important;overflow-wrap:anywhere;}
+#temuListingWizard .wz-progress{grid-area:progress;} #temuListingWizard .wz-model{grid-area:model;} #temuListingWizard .wz-files{grid-area:files;} #temuListingWizard .wz-settings{grid-area:settings;} #temuListingWizard .wz-action{grid-area:action;align-self:start;}
+#temuListingWizard.wz-running .wz-body{grid-template-areas:"progress" "action";grid-template-columns:minmax(0,1fr);}
+#temuListingWizard input,#temuListingWizard select,#temuListingWizard button{font-family:inherit;box-sizing:border-box;max-width:100%;}
+#temuListingWizard .wz-files>div{flex-wrap:wrap;}
+#temuListingWizard .wz-settings input:not([type=hidden]),#temuListingWizard .wz-settings select{float:none!important;min-width:0!important;max-width:100%!important;}
+#temuListingWizard input[type=hidden]{display:none!important;} #temuListingWizard .wz-settings label{white-space:normal!important;line-height:1.5;}
+@media(min-width:1050px){#temuListingWizard .wz-image-gallery{grid-template-columns:repeat(6,minmax(0,1fr))!important;}}
+@media(max-width:799px){#temuListingWizard .wz-panel{width:calc(100% - 12px);height:calc(100% - 12px);} #temuListingWizard .wz-body{display:flex;flex-direction:column;padding:8px;gap:8px;} #temuListingWizard .wz-head{gap:6px;padding:10px;} #temuListingWizard .wz-title{font-size:14px;} #temuListingWizard .wz-action{align-self:stretch;}}
+#temuListingWizard.wz-collapsed{inset:50% 0 auto auto;transform:translateY(-50%);}
+#temuListingWizard.wz-collapsed .wz-panel,#temuListingWizard.wz-collapsed .wz-head{position:static;width:auto;height:auto;background:transparent;border:0;box-shadow:none;padding:0;}
+#temuListingWizard.wz-collapsed .wz-shade,#temuListingWizard.wz-collapsed .wz-body,#temuListingWizard.wz-collapsed .wz-title,#temuListingWizard.wz-collapsed .wz-summary{display:none;}
+#temuListingWizard.wz-collapsed .wz-panel{border-radius:9px 0 0 9px;box-shadow:0 2px 12px #10243830;} #temuListingWizard.wz-collapsed .wz-hide{padding:11px 13px;background:#24485e;color:white;border:0;border-radius:0;}`;
             document.head.appendChild(st);
         }
-
-        // 收起/展开：用 addEventListener，避免被页面脚本覆盖 onclick
-        const LS_COL = lsKey(mallId, 'wizardCollapsed');
-        const LS_POS = lsKey(mallId, 'wizardPos');
-        const applyCollapsed = (collapsed) => {
+        const LS_COL = lsKey(mallId,'wizardCollapsed');
+        const applyCollapsed = (collapsed, focus = true) => {
             box.classList.toggle('wz-collapsed', collapsed);
-            btnHide.textContent = collapsed ? '展开' : '收起';
-            if (!collapsed) {
-                // 展开时恢复记住的位置
-                try {
-                    const p = JSON.parse(localStorage.getItem(LS_POS) || 'null');
-                    if (p && isFinite(p.left) && isFinite(p.top)) {
-                        box.style.left = p.left + 'px';
-                        box.style.top = p.top + 'px';
-                        box.style.right = 'auto';
-                        return;
-                    }
-                } catch (e) { /* 位置记录坏了就用默认位置 */ }
-                box.style.right = '16px';
-                box.style.top = '70px';
-                box.style.left = 'auto';
-            }
-            try { localStorage.setItem(LS_COL, collapsed ? '1' : '0'); } catch (e) { /* 存不了就算了 */ }
+            panel.setAttribute('role',collapsed ? 'region' : 'dialog');
+            if (collapsed) panel.removeAttribute('aria-modal'); else panel.setAttribute('aria-modal','true');
+            btnHide.textContent = collapsed ? '批量上架' : '收起';
+            btnHide.setAttribute('aria-expanded',String(!collapsed));
+            btnHide.setAttribute('aria-label',collapsed ? '展开批量上架' : '收起批量上架');
+            if (focus) btnHide.focus({preventScroll:true});
+            try { localStorage.setItem(LS_COL,collapsed?'1':'0'); } catch(e) { /* 私密环境 */ }
         };
-        const toggle = (e) => {
-            if (e) { e.stopPropagation(); e.preventDefault(); }
-            applyCollapsed(!box.classList.contains('wz-collapsed'));
-        };
-        btnHide.addEventListener('click', toggle);
-        // 收起态点整条都能展开
-        box.addEventListener('click', (e) => {
-            if (!box.classList.contains('wz-collapsed')) return;
-            toggle(e);
+        btnHide.onclick = () => applyCollapsed(!box.classList.contains('wz-collapsed'));
+        shade.onclick = () => applyCollapsed(true);
+        panel.addEventListener('keydown', e => {
+            if (box.classList.contains('wz-collapsed') || e.defaultPrevented) return;
+            if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); applyCollapsed(true); }
+            if (e.key !== 'Tab') return;
+            const tabs = [...panel.querySelectorAll('button,input,select,a[href],[tabindex]')].filter(n => !n.disabled && n.tabIndex >= 0 && n.getClientRects().length);
+            const edge = e.shiftKey ? tabs[0] : tabs[tabs.length-1];
+            if (edge && e.target === edge) { e.preventDefault(); (e.shiftKey ? tabs[tabs.length-1] : tabs[0]).focus(); }
         });
-        // 挡掉标题栏拖动，别让点按钮时把面板拖走
-        btnHide.addEventListener('mousedown', (e) => { e.stopPropagation(); });
-        // 初始化：位置恢复和收起恢复都在 applyCollapsed 里做
         let wantCollapsed = false;
-        try { wantCollapsed = localStorage.getItem(LS_COL) === '1'; } catch (e) { /* 读不了就用默认 */ }
-        applyCollapsed(wantCollapsed);
-
-        // ---------- 拖动 ----------
-        let dragging = false, grabX = 0, grabY = 0;
-        head.addEventListener('mousedown', (e) => {
-            if (e.button !== 0) return;
-            const r = box.getBoundingClientRect();
-            dragging = true;
-            grabX = e.clientX - r.left;
-            grabY = e.clientY - r.top;
-            box.style.left = r.left + 'px';
-            box.style.top = r.top + 'px';
-            box.style.right = 'auto';
-            box.style.opacity = '.92';
-            e.preventDefault();
-        });
-        document.addEventListener('mousemove', (e) => {
-            if (!dragging) return;
-            const w = box.offsetWidth;
-            const maxX = Math.max(0, window.innerWidth - w);
-            const maxY = Math.max(0, window.innerHeight - 44);
-            const x = Math.min(Math.max(0, e.clientX - grabX), maxX);
-            const y = Math.min(Math.max(0, e.clientY - grabY), maxY);
-            box.style.left = x + 'px';
-            box.style.top = y + 'px';
-        });
-        document.addEventListener('mouseup', () => {
-            if (!dragging) return;
-            dragging = false;
-            box.style.opacity = '1';
-            try {
-                localStorage.setItem(LS_POS, JSON.stringify({
-                    left: parseInt(box.style.left, 10) || 0,
-                    top: parseInt(box.style.top, 10) || 0
-                }));
-            } catch (e) { /* 存不了就不记 */ }
-        });
+        try { wantCollapsed = localStorage.getItem(LS_COL) === '1'; } catch(e) { /* 默认展开 */ }
+        applyCollapsed(wantCollapsed,!wantCollapsed);
 
         // 原来的标题行不要了
         if (rundata.pTitle) rundata.pTitle.style.display = 'none';
@@ -755,6 +695,7 @@ function buildConfirmed(row, note) {
             if (tplPanel.style.display !== 'none') renderTplPanel();
         });
         tplCount.textContent = ((productModelListData && productModelListData.productModelList) || []).length + ' 个模板';
+        step1.classList.add('wz-model');
         body.appendChild(step1);
 
         // ---------- 第 2 步 ----------
@@ -775,6 +716,7 @@ function buildConfirmed(row, note) {
         rundata.modeLabel.style.color = C.text;
         rundata.modeLabel.style.fontWeight = '600';
         rundata.managedLabel.style.color = C.text;
+        step2.classList.add('wz-files');
         body.appendChild(step2);
 
         // ---------- 第 3 步：固定标签 + 逐规格图片与价格，默认展开 ----------
@@ -1150,6 +1092,7 @@ function buildConfirmed(row, note) {
 
         const btnGo = el('button', 'width:100%;border:none;color:#fff;border-radius:10px;padding:11px;cursor:pointer;font-size:15px;font-weight:600;', '开始存草稿');
         step4.appendChild(btnGo);
+        step4.classList.add('wz-action');
         body.appendChild(step4);
 
         // 选中的模式变危险时，按钮跟着变色提醒
@@ -1365,7 +1308,8 @@ function buildConfirmed(row, note) {
                 }
                 // 跑起来：收起前 3 步，把进度卡顶到眼前；跑完再展开
                 box.querySelectorAll('.wz-step').forEach(s => { s.style.display = on ? 'none' : ''; });
-                box.scrollTop = 0;
+                box.classList.toggle('wz-running',on);
+                body.scrollTop = 0;
             },
             setStats(s, rows) {
                 resultRows=(rows || []).slice();
@@ -1391,6 +1335,7 @@ function buildConfirmed(row, note) {
                     }
                 }
                 overall.textContent = txt;
+                summary.textContent = s.total ? ('总进度 ' + doneNow + '/' + s.total + ' · ' + pct + '%') : '尚未开始';
 
                 // 状态变了就记一条日志（首次加载只记状态，不刷屏）
                 (rows || []).forEach(r => {
