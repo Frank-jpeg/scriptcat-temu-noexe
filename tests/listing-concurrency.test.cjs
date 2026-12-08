@@ -9,17 +9,36 @@ const a=src.indexOf('async function collectListingImages('), b=src.indexOf('asyn
 const run=vm.runInNewContext(src.slice(a,b)+';collectListingImages',{URL});
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const receipt=seq=>({seq,md5:'hash'+seq,url:'https://offline.invalid/'+seq});
-test('并发上限为二；跳号、乱序和慢账本写入不会错图或漏回执',async()=>{
+test('并发上限为六；跳号、乱序和慢账本写入不会错图或漏回执',async()=>{
  let active=0,peak=0,writes=0;const seen=[],snapshots=[];
- const map=await run([1,3,6],async n=>{seen.push(n);peak=Math.max(peak,++active);await sleep(n===1?30:1);active--;return receipt(n);},async list=>{assert.equal(++writes,1);await sleep(2);snapshots.push([...list].map(r=>r.seq));writes--;},()=>false);
- assert.deepEqual(seen,[1,3,6]);assert.equal(peak,2);assert.deepEqual(snapshots.at(-1),[1,3,6]);assert.deepEqual([6,1,3].map(n=>map.get(n).url),[6,1,3].map(n=>receipt(n).url));
+ const seqs=[1,3,6,8,9,10,11,15];
+ const map=await run(seqs,async n=>{seen.push(n);peak=Math.max(peak,++active);await sleep(n===1?30:1);active--;return receipt(n);},async list=>{assert.equal(++writes,1);await sleep(2);snapshots.push([...list].map(r=>r.seq));writes--;},()=>false);
+ assert.deepEqual(seen,seqs);assert.equal(peak,6);assert.deepEqual(snapshots.at(-1),seqs);assert.deepEqual([6,1,3].map(n=>map.get(n).url),[6,1,3].map(n=>receipt(n).url));
 });
 test('单图回执缺失时拒绝整款，等在途任务收尾后才返回，也不再发起后续图片',async()=>{
  const seen=[];let drained=false;
- await assert.rejects(run([1,2,3,4],async n=>{seen.push(n);if(n===1){await sleep(8);drained=true;return receipt(n);}return {...receipt(n),url:''};},async()=>{},()=>false),/第 2 张图/);
- assert.equal(drained,true);assert.deepEqual(seen,[1,2]);
+ await assert.rejects(run([1,2,3,4,5,6,7,8],async n=>{seen.push(n);if(n===1){await sleep(8);drained=true;return receipt(n);}if(n===2)return {...receipt(n),url:''};await sleep(5);return receipt(n);},async()=>{},()=>false),/第 2 张图/);
+ assert.equal(drained,true);assert.deepEqual(seen,[1,2,3,4,5,6]);
 });
 test('点击停止或账本落盘失败均不能交出可提交的图片集合',async()=>{
  let stop=false;const seen=[];const result=await run([1,2,5],async n=>{seen.push(n);await sleep(1);stop=true;return receipt(n);},async()=>{},()=>stop);
- assert.equal(result,null);assert.deepEqual(seen,[1,2]);await assert.rejects(run([3,5],async n=>receipt(n),async()=>{throw Error('落盘失败')},()=>false),/落盘失败/);
+ assert.equal(result,null);assert.deepEqual(seen,[1,2,5]);await assert.rejects(run([3,5],async n=>receipt(n),async()=>{throw Error('落盘失败')},()=>false),/落盘失败/);
+});
+
+const verify=vm.runInNewContext(src.slice(a,b)+';verifyListingImages',{URL});
+test('提交前检查图片用途、顺序和包装图，不接受另款 URL、临时地址或漏图',()=>{
+ const receipts=new Map([1,2,3].map(n=>[n,receipt(n)])), u=n=>receipt(n).url;
+ const template={productOuterPackageImageReqs:[{imageUrl:u(9)}]}, rules={carousel:[2,1],detail:[3],material:1,sku:[2,3]};
+ const good={carouselImageUrls:[u(2),u(1)],materialImgUrl:u(1),goodsLayerDecorationReqs:[{contentList:[{imgUrl:u(3)}]}],productSkcReqs:[{previewImgUrls:[u(2),u(1)],productSkuReqs:[{thumbUrl:u(2)},{thumbUrl:u(3)}]}],...structuredClone(template)};
+ verify(good,receipts,rules,template);
+ for(const change of [b=>b.carouselImageUrls.reverse(),b=>b.goodsLayerDecorationReqs=[],b=>b.materialImgUrl='blob:test',b=>b.productSkcReqs[0].previewImgUrls.pop(),b=>b.productSkcReqs[0].productSkuReqs[1].thumbUrl=u(8),b=>b.productOuterPackageImageReqs=[]]){
+   const corrupt=structuredClone(good);change(corrupt);assert.throws(()=>verify(corrupt,receipts,rules,template),/核验失败/);
+ }
+ const bad=structuredClone(good), url='https://offline.invalid/product-material-private-tag/abc';bad.goodsLayerDecorationReqs[0].contentList[0].imgUrl=url;bad.productSkcReqs[0].productSkuReqs[1].thumbUrl=url;assert.throws(()=>verify(bad,new Map([...receipts,[3,{...receipt(3),url}]]),rules,template),/详情图/);
+});
+test('结果 CSV 导出全批、保留待核对状态和缺失 ID，正确转义用户字段',()=>{
+ const x=src.indexOf('function listingResultsCsv('), y=src.indexOf('function batchKeyOf(',x);
+ const r=src.indexOf('const ROW_STATE ='), t=src.indexOf('function decideRun(',r);
+ const csv=vm.runInNewContext(src.slice(r,t)+src.slice(x,y)+';listingResultsCsv')([{huohao:'old',huohaoNew:'new',state:'submitting',action:'submit',draftId:'123'},{huohao:'=1+2',state:'failed',reason:'缺图,"03"'}]);
+ assert.match(csv,/new","正式上架","待核对","123",""/);assert.match(csv,/'=1\+2/);assert.match(csv,/"缺图,""03"""/);assert.equal(csv.split('\r\n').length,3);
 });
