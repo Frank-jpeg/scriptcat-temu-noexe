@@ -1,12 +1,12 @@
 // ==UserScript==
-// @name         商品上架全托版自改版 v1.5.0
+// @name         商品上架全托版自改版 v1.6.0
 // @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
 // @description  上架商品（全托管）；断点续传、可续跑失败项；表格/图片/模板在浏览器内处理，不依赖杨总下载器
 // @author       TonyTonyYang（改造：去除下载器依赖 + 续传）
 // @match        https://agentseller.temu.com/goods/list*
 // @match        https://agentseller.temu.com/goods/edit*
 // @grant        none
-// @version      1.5.0
+// @version      1.6.0
 // @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // ==/UserScript==
@@ -358,42 +358,58 @@ function buildConfirmed(row, note) {
         return parts.length ? parts.join(' / ') : '规格名称未提供（模板第 ' + (i + 1) + ' 个 SKU）';
     }
 
-    // 从旧逗号配置读取：缺项保持空白，不把第一个 SKU 的价格复制给其他 SKU。
+    // 图片序号列表：兼容 # / 逗号 / 空格分隔，去重保序，非法项丢弃
+    function parseSeq(v) {
+        const out = [];
+        String(v == null ? '' : v).replace(/[#，,、;；\s]+/g, ' ').trim().split(' ').forEach(x => {
+            const n = Number(x);
+            if (Number.isInteger(n) && n > 0 && out.indexOf(n) < 0) out.push(n);
+        });
+        return out;
+    }
+    function seqText(list) { return (list || []).join('#'); }
+
+    // 面板设置 -> 读取：缺项保持空白，不把第一个 SKU 的价格复制给其他 SKU。
+    // 旧模板只有数量字段时，按「从第 1 张起连续取 N 张」还原成序号列表。
     function listingSettingsFromModel(p) {
         const split = v => String(v == null ? '' : v).replace(/，/g, ',').split(',').map(x => x.trim());
         const images = split(p && p.inputSKUIndex), prices = split(p && p.inputSKUPrice);
+        const legacy = (text, count) => {
+            const list = parseSeq(text);
+            if (list.length) return list;
+            const n = Number(count);
+            const size = Number.isInteger(n) && n > 0 ? n : 5;
+            return Array.from({ length: size }, (_, i) => i + 1);
+        };
         return {
-            carousel: String(p && p.inputLBTCount != null ? p.inputLBTCount : 5),
-            detail: String(p && p.inputXQTCount != null ? p.inputXQTCount : 5),
+            carousel: seqText(legacy(p && p.inputLBTImages, p && p.inputLBTCount || 5)),
+            detail: seqText(legacy(p && p.inputXQTImages, p && p.inputXQTCount || 5)),
+            material: String(parseSeq(p && p.inputMaterialImage)[0] || 1),
             skus: listingSkus(p).map((_, i) => ({
-                image: images[i] && Number.isInteger(Number(images[i])) && Number(images[i]) > 0
-                    ? String(Number(images[i]) + listingImageOffset(p)) : '',
+                image: images[i] && Number.isInteger(Number(images[i])) && Number(images[i]) > 0 ? String(Number(images[i])) : '',
                 price: prices[i] || ''
             }))
         };
     }
 
-    // 旧模板非正方形图片会把 01 作为素材图，轮播/详情从 02 开始。
-    function listingImageOffset(p) {
-        return (Number(p && p.inputImageWidth) || 1200) === (Number(p && p.inputImageHeight) || 1200) ? 0 : 1;
-    }
-
     function listingSettingsErrors(p, s) {
         const errors = [], skus = listingSkus(p);
         if (!skus.length) return ['先在第 ① 步选择有效模板（只支持一个 SKC，可包含多个 SKU）'];
-        const l = Number(s.carousel), d = Number(s.detail), offset = listingImageOffset(p);
-        if (!Number.isInteger(l) || l < 5 || l > 10) errors.push('轮播图数量请填 5～10 的整数');
-        if (!Number.isInteger(d) || d < 5) errors.push('详情图数量请填至少 5 的整数');
-        if (l > d) errors.push('轮播图数量不能超过详情图数量');
+        const l = parseSeq(s.carousel), d = parseSeq(s.detail), m = parseSeq(s.material);
+        if (!l.length) errors.push('轮播图请填用哪几张，如 1#2#3#4#5');
+        if (l.length > 10) errors.push('轮播图最多 10 张');
+        if (!d.length) errors.push('详情图请填用哪几张，如 1#2#3#4#5#6');
+        if (!m.length) errors.push('素材图请填第几张');
         if (!Array.isArray(s.skus) || s.skus.length !== skus.length) {
             errors.push('SKU 设置与模板不一致，请重新选择模板');
             return errors;
         }
+        const maxSeq = Math.max.apply(null, [0].concat(l, d, m));
         s.skus.forEach((v, i) => {
             const label = 'SKU ' + (i + 1) + '（' + listingSkuName(p, i) + '）';
             const n = Number(v.image);
-            if (!Number.isInteger(n) || n < 1 + offset || n > d + offset)
-                errors.push(label + '：请选择第 ' + String(1 + offset).padStart(2, '0') + '～' + String(d + offset).padStart(2, '0') + ' 张图片');
+            if (!Number.isInteger(n) || n < 1 || n > maxSeq)
+                errors.push(label + '：请选择第 01～' + String(maxSeq).padStart(2, '0') + ' 张之间的图片');
             if (!/^\d+(?:\.\d{1,2})?$/.test(String(v.price).trim()) || !Number.isFinite(Number(v.price)) || Number(v.price) <= 0)
                 errors.push(label + '：价格请填大于 0 的金额，最多两位小数');
         });
@@ -401,10 +417,12 @@ function buildConfirmed(row, note) {
     }
 
     function listingSettingsToLegacy(p, s) {
-        const offset = listingImageOffset(p);
+        const l = parseSeq(s.carousel), d = parseSeq(s.detail), m = parseSeq(s.material);
         return {
-            inputLBTCount: Number(s.carousel), inputXQTCount: Number(s.detail), inputSKCIndex: 1,
-            inputSKUIndex: s.skus.map(v => Number(v.image) - offset).join(','),
+            inputLBTImages: seqText(l), inputXQTImages: seqText(d),
+            inputMaterialImage: String(m[0] || 1),
+            inputLBTCount: l.length || 5, inputXQTCount: d.length || 5, inputSKCIndex: 1,
+            inputSKUIndex: s.skus.map(v => Number(v.image)).join(','),
             inputSKUPrice: s.skus.map(v => String(v.price).trim()).join(',')
         };
     }
@@ -625,13 +643,21 @@ function buildConfirmed(row, note) {
             if (hint) wrap.appendChild(el('div', 'font-size:11px;line-height:1.5;color:' + C.sub + ';margin-top:4px;', hint));
             return wrap;
         };
+        const seqInput = () => { const i = el('input', controlCss); i.type = 'text'; i.autocomplete = 'off'; i.inputMode = 'numeric'; return i; };
+        rundata.inputCarouselSeq = seqInput();
+        rundata.inputDetailSeq = seqInput();
+        rundata.inputMaterialSeq = seqInput();
+        rundata.inputCarouselSeq.className = 'wz-seq-carousel';
+        rundata.inputDetailSeq.className = 'wz-seq-detail';
+        rundata.inputMaterialSeq.className = 'wz-seq-material';
+        rundata.inputCarouselSeq.placeholder = '1#2#3#4#5';
+        rundata.inputDetailSeq.placeholder = '1#2#3#4#5#6';
+        rundata.inputMaterialSeq.placeholder = '1';
         const counts = el('div', 'display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px;');
-        rundata.inputLBTCount.type = rundata.inputXQTCount.type = 'number';
-        rundata.inputLBTCount.min = '5'; rundata.inputLBTCount.max = '10'; rundata.inputLBTCount.step = '1';
-        rundata.inputXQTCount.min = '5'; rundata.inputXQTCount.step = '1';
-        counts.appendChild(field('轮播图：前几张？', rundata.inputLBTCount, '商品顶部的图片，填 5～10'));
-        counts.appendChild(field('详情图：前几张？', rundata.inputXQTCount, '商品下方的图片，至少 5 张'));
+        counts.appendChild(field('轮播图：用哪几张？', rundata.inputCarouselSeq, '按顺序填序号，用 # 分隔，如 1#2#3#4#5。可以跳着用'));
+        counts.appendChild(field('详情图：用哪几张？', rundata.inputDetailSeq, '同上。选完文件夹会自动按当前款的图片张数填'));
         step3.appendChild(counts);
+        step3.appendChild(field('素材图：用第几张？', rundata.inputMaterialSeq, '商品主图之外的那张素材图，一般填 1'));
         const ruleNote = el('div', 'font-size:12px;line-height:1.6;margin:8px 0;color:' + C.sub + ';');
         ruleNote.className = 'wz-image-rule';
         step3.appendChild(ruleNote);
@@ -654,7 +680,7 @@ function buildConfirmed(row, note) {
         step3.appendChild(pickerNote);
         const skuTitle = el('div', 'font-size:13px;font-weight:700;margin:12px 0 4px;', '每个规格怎么设置');
         step3.appendChild(skuTitle);
-        step3.appendChild(el('div', 'font-size:11px;color:' + C.sub + ';line-height:1.5;margin-bottom:8px;', '图片编号就是文件名的 01、02…；每款都按相同编号取自己的图。当前一批使用同一模板和这套价格。'));
+        step3.appendChild(el('div', 'font-size:11px;color:' + C.sub + ';line-height:1.5;margin-bottom:8px;', '图片编号就是文件名的 01、02…；每款都按相同编号取自己的图。价格默认取模板原价，可逐个改。'));
         const skuList = el('div', '');
         skuList.className = 'wz-sku-list';
         step3.appendChild(skuList);
@@ -665,6 +691,13 @@ function buildConfirmed(row, note) {
         uniformRow.appendChild(field('统一价格（元，可选）', uniformPrice));
         uniformRow.appendChild(applyPrice);
         step3.appendChild(uniformRow);
+        const uniformImage = el('input', controlCss);
+        uniformImage.type = 'number'; uniformImage.min = '1'; uniformImage.step = '1'; uniformImage.placeholder = '所有规格用同一张主图时才填';
+        const uniformImageRow = el('div', 'display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px;margin-top:8px;');
+        const applyImage = smallBtn('全部用这张');
+        uniformImageRow.appendChild(field('统一 SKU 主图（第几张，可选）', uniformImage));
+        uniformImageRow.appendChild(applyImage);
+        step3.appendChild(uniformImageRow);
         const saveSettings = smallBtn('记住这套图片和价格设置');
         saveSettings.style.marginTop = '10px';
         step3.appendChild(saveSettings);
@@ -678,7 +711,8 @@ function buildConfirmed(row, note) {
         const ownedUrls = new Set();
         const urlsBySeq = new Map();
         const currentSettings = () => ({
-            carousel: rundata.inputLBTCount.value, detail: rundata.inputXQTCount.value,
+            carousel: rundata.inputCarouselSeq.value, detail: rundata.inputDetailSeq.value,
+            material: rundata.inputMaterialSeq.value,
             skus: skuRows.map(r => ({ image: r.image.value, price: r.price.value }))
         });
         const syncLegacy = () => {
@@ -700,12 +734,18 @@ function buildConfirmed(row, note) {
         };
         window.addEventListener('pagehide', clearUrls);
         const nn = n => String(n).padStart(2, '0');
+        const maxSeq = () => Math.max.apply(null, [0].concat(
+            parseSeq(rundata.inputCarouselSeq.value),
+            parseSeq(rundata.inputDetailSeq.value),
+            parseSeq(rundata.inputMaterialSeq.value)
+        ));
         const updateRule = () => {
-            const offset = listingImageOffset(rundata.productModel), start = nn(1 + offset);
-            ruleNote.textContent = '轮播：' + start + '～' + nn(Number(rundata.inputLBTCount.value) + offset) +
-                '；详情：' + start + '～' + nn(Number(rundata.inputXQTCount.value) + offset) +
-                '。两处可以用同一张图，不是把图片分成两堆。商品主图是轮播第一张。' +
-                (offset ? '此模板非正方形：01 留作素材图，轮播/详情从 02 开始。' : '');
+            const l = parseSeq(rundata.inputCarouselSeq.value), d = parseSeq(rundata.inputDetailSeq.value), m = parseSeq(rundata.inputMaterialSeq.value);
+            const autoNote = rundata.inputDetailSeq.dataset.auto === '1' ? '（详情图已按当前款图片张数自动填好，可改）' : '';
+            ruleNote.textContent = '轮播 ' + (l.length ? l.map(nn).join('、') : '未填') +
+                '；详情 ' + (d.length ? d.map(nn).join('、') : '未填') +
+                '；素材 ' + (m.length ? nn(m[0]) : '未填') + '。' + autoNote +
+                '序号就是文件名开头的 01、02…，用 # 分隔，可以跳着用。商品主图是轮播第一张。';
         };
         const updateRowPreview = r => {
             const n = Number(r.image.value), url = urlsBySeq.get(n), file = previewFiles.get(n);
@@ -718,11 +758,9 @@ function buildConfirmed(row, note) {
             r.thumb.title = file ? file.name : '选好表格、图片文件夹和模式后显示预览';
         };
         const fillImageChoices = r => {
-            const value = r.image.value, d = Number(rundata.inputXQTCount.value), offset = listingImageOffset(rundata.productModel);
+            const value = r.image.value, max = Math.min(maxSeq(), 2000);
             r.image.replaceChildren(new Option('请选择图片', ''));
-            // 缩略图只加载前 50 张；选择列表保留正常范围，防止错误大数卡住页面。
-            const max = Number.isInteger(d) && d >= 5 ? Math.min(d + offset, 2000) : 0;
-            for (let n = 1 + offset; n <= max; n++) {
+            for (let n = 1; n <= max; n++) {
                 const file = previewFiles.get(n);
                 r.image.appendChild(new Option('第 ' + nn(n) + ' 张' + (file ? ' · ' + file.name : ''), String(n)));
             }
@@ -734,8 +772,10 @@ function buildConfirmed(row, note) {
         const renderSkuRows = () => {
             const p = rundata.productModel;
             const s = p && drafts.get(String(p.modelId)) || listingSettingsFromModel(p);
-            rundata.inputLBTCount.value = s.carousel;
-            rundata.inputXQTCount.value = s.detail;
+            rundata.inputCarouselSeq.value = s.carousel;
+            rundata.inputDetailSeq.value = s.detail;
+            rundata.inputMaterialSeq.value = s.material;
+            rundata.inputDetailSeq.dataset.auto = '';
             skuRows = []; skuList.replaceChildren(); activePicker = -1; pickerNote.style.display = 'none';
             uniformPrice.value = '';
             listingSkus(p).forEach((_, i) => {
@@ -773,7 +813,7 @@ function buildConfirmed(row, note) {
                 skuList.appendChild(row); skuRows.push(r);
             });
             if (!skuRows.length) skuList.appendChild(el('div', 'font-size:12px;color:' + C.sub + ';padding:8px 0;', '先在第 ① 步选模板，这里就会显示每个规格。'));
-            saveSettings.disabled = applyPrice.disabled = !skuRows.length;
+            saveSettings.disabled = applyPrice.disabled = applyImage.disabled = !skuRows.length;
             settingsStatus.style.color = C.sub;
             settingsStatus.textContent = skuRows.length ? '已读取 ' + skuRows.length + ' 个 SKU；图片和价格逐行确认。' : '';
             syncLegacy(); updateRule();
@@ -781,9 +821,10 @@ function buildConfirmed(row, note) {
         const renderPreview = () => {
             clearUrls(); previewFiles.clear(); gallery.replaceChildren();
             const item = previewItems[Number(sample.value)];
-            const d = Number(rundata.inputXQTCount.value), offset = listingImageOffset(rundata.productModel);
-            if (!item || !Number.isInteger(d) || d < 5) { skuRows.forEach(fillImageChoices); return; }
-            const max = Math.min(d + offset, 50), errors = [];
+            const max = Math.min(maxSeq(), 50);
+            if (!item || !max) { skuRows.forEach(fillImageChoices); return; }
+            const l = parseSeq(rundata.inputCarouselSeq.value), d = parseSeq(rundata.inputDetailSeq.value), m = parseSeq(rundata.inputMaterialSeq.value);
+            const errors = [];
             for (let n = 1; n <= max; n++) {
                 const tile = el('button', 'padding:5px;min-width:0;overflow:hidden;background:' + C.card + ';border:1px solid ' + C.line + ';border-radius:8px;cursor:pointer;color:' + C.text + ';');
                 tile.type = 'button'; tile.className = 'wz-image-tile'; tile.dataset.seq = String(n);
@@ -801,11 +842,14 @@ function buildConfirmed(row, note) {
                     tile.appendChild(el('div', 'height:64px;display:flex;align-items:center;justify-content:center;color:' + C.red + ';font-size:12px;', '缺图 / 重名'));
                     tile.title = e.message; tile.disabled = true;
                 }
-                const role = n <= offset ? '素材图' : (n <= Number(rundata.inputLBTCount.value) + offset ? '轮播＋详情' : '详情');
-                tile.appendChild(el('div', 'font-size:11px;line-height:1.5;margin-top:4px;', nn(n) + ' · ' + role));
+                const roles = [];
+                if (m.indexOf(n) >= 0) roles.push('素材');
+                if (l.indexOf(n) >= 0) roles.push('轮播');
+                if (d.indexOf(n) >= 0) roles.push('详情');
+                tile.appendChild(el('div', 'font-size:11px;line-height:1.5;margin-top:4px;', nn(n) + ' · ' + (roles.length ? roles.join('/') : '未使用')));
                 if (file) tile.appendChild(el('div', 'font-size:10px;color:' + C.sub + ';white-space:nowrap;text-overflow:ellipsis;overflow:hidden;', file.name));
                 tile.addEventListener('click', () => {
-                    if (activePicker < 0 || !skuRows[activePicker] || n <= offset) {
+                    if (activePicker < 0 || !skuRows[activePicker]) {
                         pickerNote.textContent = '先点某个 SKU 的「点缩略图选图片」，再点这里。';
                         pickerNote.style.display = 'block'; return;
                     }
@@ -817,7 +861,7 @@ function buildConfirmed(row, note) {
             }
             previewStatus.style.color = errors.length ? C.red : C.sub;
             previewStatus.textContent = errors.length ? errors.slice(0, 3).join('；') :
-                '正在预览：' + item.huohao + '。只读本地图片，不上传。' + (d + offset > 50 ? '缩略图仅展示前 50 张。' : '');
+                '正在预览：' + item.huohao + '，本款 ' + maxSeq() + ' 张。只读本地图片，不上传。' + (maxSeq() > 50 ? '缩略图只显示前 50 张。' : '');
             skuRows.forEach(fillImageChoices);
         };
         const refreshPreview = async () => {
@@ -837,6 +881,23 @@ function buildConfirmed(row, note) {
                 previewItems = data.excelContent.map(r => ({ huohao: r[1], folder: (data.folderMap || {})[r[1]] || '' }));
                 sample.replaceChildren();
                 previewItems.forEach((v, i) => sample.appendChild(new Option((i + 1) + ' · ' + v.huohao, String(i))));
+                // 选完文件夹：详情图默认按当前款的图片张数填好；用户手填过就不动
+                const first = previewItems[0];
+                if (first && (!parseSeq(rundata.inputDetailSeq.value).length || rundata.inputDetailSeq.dataset.auto === '1')) {
+                    let count = 0, miss = 0;
+                    for (let i = 1; i <= 60 && miss < 2; i++) {
+                        try { resolveImageFile(rundata, first.huohao, first.folder, i, rundata.selectMode.value); count = i; miss = 0; }
+                        catch (e) { miss++; }
+                    }
+                    if (count >= 1) {
+                        rundata.inputDetailSeq.value = Array.from({ length: count }, (_, i) => i + 1).join('#');
+                        rundata.inputDetailSeq.dataset.auto = '1';
+                        if (!parseSeq(rundata.inputCarouselSeq.value).length)
+                            rundata.inputCarouselSeq.value = Array.from({ length: Math.min(5, count) }, (_, i) => i + 1).join('#');
+                        if (!parseSeq(rundata.inputMaterialSeq.value).length) rundata.inputMaterialSeq.value = '1';
+                        updateRule(); syncLegacy();
+                    }
+                }
                 sample.value = '0'; renderPreview();
             } catch (e) {
                 if (token !== previewToken) return;
@@ -854,14 +915,25 @@ function buildConfirmed(row, note) {
         };
         rundata.setListingSettingsEnabled = enabled => {
             step3.querySelectorAll('input,select,button').forEach(c => { c.disabled = !enabled; });
-            if (enabled) saveSettings.disabled = applyPrice.disabled = !skuRows.length;
+            if (enabled) saveSettings.disabled = applyPrice.disabled = applyImage.disabled = !skuRows.length;
         };
-        [rundata.inputLBTCount, rundata.inputXQTCount].forEach(input => input.addEventListener('input', () => {
+        [rundata.inputCarouselSeq, rundata.inputDetailSeq, rundata.inputMaterialSeq].forEach(input => input.addEventListener('input', () => {
+            if (input === rundata.inputDetailSeq) rundata.inputDetailSeq.dataset.auto = '';
             touched(); updateRule(); renderPreview();
         }));
         rundata.selectedModel.addEventListener('change', () => { renderSkuRows(); renderPreview(); });
         [rundata.inputExcelPath, rundata.inputImagePath, rundata.selectMode].forEach(input => input.addEventListener('change', refreshPreview));
         sample.addEventListener('change', () => { activePicker = -1; pickerNote.style.display = 'none'; renderPreview(); });
+        applyImage.addEventListener('click', () => {
+            const n = Number(uniformImage.value), max = maxSeq();
+            if (!Number.isInteger(n) || n < 1 || n > max) {
+                settingsStatus.style.color = C.red; settingsStatus.textContent = '统一主图请填第 01～' + String(max).padStart(2, '0') + ' 之间的一张图。'; return;
+            }
+            skuRows.forEach(r => { r.image.value = String(n); updateRowPreview(r); });
+            touched();
+            settingsStatus.style.color = C.green;
+            settingsStatus.textContent = '所有规格的主图都改成第 ' + String(n).padStart(2, '0') + ' 张。';
+        });
         applyPrice.addEventListener('click', () => {
             if (!/^\d+(?:\.\d{1,2})?$/.test(uniformPrice.value) || Number(uniformPrice.value) <= 0) {
                 settingsStatus.style.color = C.red; settingsStatus.textContent = '统一价格请填大于 0 的金额，最多两位小数。'; return;
@@ -1485,6 +1557,12 @@ function buildTemplateModel(queryResult) {
     const skuList = skc.productSkuList || [];
     if (skuList.length < 1) throw new Error('模板里没有 SKU');
 
+    // 记下原商品每个 SKU 的售价（分），只是给面板做默认值，不写进提交体
+    const defaultPricesCents = skuList.map(sku => {
+        const cents = Number(sku.supplierPrice);
+        return Number.isFinite(cents) && cents > 0 ? Math.round(cents) : 0;
+    });
+
     model.productSkcReqs = [{
         extCode: '',
         productSkcSpecList: skc.productSkcSpecList || [],
@@ -1508,7 +1586,7 @@ function buildTemplateModel(queryResult) {
     model.productName = '';
     model.productDraftId = null;
 
-    return { model, catId, skuCount: skuList.length };
+    return { model, catId, skuCount: skuList.length, defaultPricesCents };
 }
 
 
@@ -1622,19 +1700,34 @@ async function computeFileInfo(rundata, huohao, fileInfo, width, height, mode) {
 async function captureTemplate(productId, name) {
     const d = await postTemu("https://agentseller.temu.com/visage-agent-seller/product/query", { productId: Number(productId), productEditTaskUid: "" });
     if (!d.success || !d.result) throw new Error(d.errorMsg || '读取商品数据失败');
-    const { model, catId, skuCount } = buildTemplateModel(d.result);
+    const { model, catId, skuCount, defaultPricesCents } = buildTemplateModel(d.result);
+    // 模板原价（分）换算成面板默认值：先把核价倍数除掉，提交时再乘回去，避免价格翻倍
+    let priceMultiple = 1;
+    try {
+        const cfg = readJSON(lsKey(mallId, "config:阶梯核价设置"), {});
+        const v = cfg && cfg.priceMultiple && cfg.priceMultiple[mallId];
+        if (v > 0) priceMultiple = v;
+    } catch (e) { console.log(e); }
+    const defaultPrices = (defaultPricesCents || []).map(c => {
+        const yuan = c > 0 ? Math.round(c / priceMultiple) / 100 : 0;
+        return yuan > 0 ? yuan.toFixed(2) : '';
+    });
     const productModel = {
         modelId: 'm' + Date.now().toString(36),
         text: name || ('模板-' + productId),
         value: name || ('模板-' + productId),
         title: '',
         inputLBTCount: 5,
-        inputXQTCount: Math.max(5, skuCount),
+        inputXQTCount: 5,
+        inputLBTImages: '1#2#3#4#5',
+        inputXQTImages: '',
+        inputMaterialImage: '1',
         inputImageWidth: 1200,
         inputImageHeight: 1200,
         inputSKCIndex: 1,
         inputSKUIndex: Array(skuCount).fill('').join(','),
-        inputSKUPrice: Array(skuCount).fill('').join(','),
+        inputSKUPrice: defaultPrices.join(','),
+        defaultPrices,
         model
     };
     await productModelAdd(mallId, productModel);
@@ -2000,8 +2093,22 @@ async function captureTemplate(productId, name) {
             if (!rundata.chkManaged.checked) miss.push("全托管确认");
             if (!listingSkus(rundata.productModel).length) miss.push("有效商品模板");
             if (miss.length) { fail("还差这些没填：" + miss.join("、")); return await finish(); }
+            // 图片放置规则：轮播 / 详情 / 素材图各自用第几张（# 分隔）
+            const seqList = (v) => {
+                const out = [];
+                String(v == null ? '' : v).replace(/[#，,、;；\s]+/g, ' ').trim().split(' ').forEach(x => {
+                    const n = Number(x);
+                    if (Number.isInteger(n) && n > 0 && out.indexOf(n) < 0) out.push(n);
+                });
+                return out;
+            };
+            const carouselSeq = seqList(rundata.inputCarouselSeq && rundata.inputCarouselSeq.value);
+            const detailSeq = seqList(rundata.inputDetailSeq && rundata.inputDetailSeq.value);
+            const materialSeq = seqList(rundata.inputMaterialSeq && rundata.inputMaterialSeq.value);
+            const maxImageSeq = Math.max.apply(null, [0].concat(carouselSeq, detailSeq, materialSeq));
             const settingsErrors = listingSettingsErrors(rundata.productModel, listingSettingsFromModel(Object.assign({}, rundata.productModel, {
-                inputLBTCount: rundata.inputLBTCount.value, inputXQTCount: rundata.inputXQTCount.value,
+                inputLBTImages: (rundata.inputCarouselSeq || {}).value, inputXQTImages: (rundata.inputDetailSeq || {}).value,
+                inputMaterialImage: (rundata.inputMaterialSeq || {}).value,
                 inputSKUIndex: rundata.inputSKUIndex.value, inputSKUPrice: rundata.inputSKUPrice.value
             })));
             if (settingsErrors.length) { fail(settingsErrors.join("\n")); return await finish(); }
@@ -2016,7 +2123,7 @@ async function captureTemplate(productId, name) {
                 fail("SKU 价格个数和模板里的 SKU 个数对不上（模板 " + rundata.productModel.model.productSkcReqs[0].productSkuReqs.length + " 个，填了 " + skuPriceArr.length + " 个）");
                 return await finish();
             }
-            if (skuImageIndexArr.some(x => Number(x) > Number(rundata.inputXQTCount.value))) { fail("SKU 主图序号超出了详情图范围"); return await finish(); }
+            if (skuImageIndexArr.some(x => Number(x) > maxImageSeq || Number(x) < 1)) { fail("SKU 主图序号超出了图片范围（当前用到第 " + maxImageSeq + " 张）"); return await finish(); }
 
             const catId = getCatIdFromModel(rundata.productModel.model);
             if (catId < 1) { fail("模板里的分类信息不完整，重新存一次模板"); return await finish(); }
@@ -2183,8 +2290,8 @@ async function captureTemplate(productId, name) {
                     row = Object.assign({}, row, { state: ROW_STATE.images, updatedAt: Date.now() });
                     await putRow(db, row);
 
-                    let totalImageCount = Number(rundata.inputXQTCount.value);
-                    if (inputImageHeightValue != inputImageWidthValue) totalImageCount++;
+                    // 只传用得到的序号（轮播/详情/素材/SKU 主图的最大序号）
+                    let totalImageCount = maxImageSeq;
 
                     let fileInfo = [];
                     for (let j = 0; j < totalImageCount; j++) {
@@ -2262,25 +2369,19 @@ async function captureTemplate(productId, name) {
                     const body = JSON.parse(JSON.stringify(rundata.productModel.model));
                     body.productDraftId = draftId;
                     body.productName = productName;
-                    const sameSize = inputImageHeightValue == inputImageWidthValue;
-                    body.carouselImageUrls = sameSize
-                        ? allImageArr.slice(0, rundata.inputLBTCount.value)
-                        : allImageArr.slice(1, Number(rundata.inputLBTCount.value) + 1);
+                    // 图片放置规则完全按面板的序号：allImageArr 下标 = 序号 - 1
+                    const urlOfSeq = (n) => allImageArr[Number(n) - 1] || '';
+                    body.carouselImageUrls = carouselSeq.map(urlOfSeq).filter(Boolean);
                     body.productSkcReqs[0].previewImgUrls = body.carouselImageUrls;
-                    body.materialImgUrl = allImageArr[0];
-                    body.goodsLayerDecorationReqs = [];
-                    for (let i2 = sameSize ? 0 : 1; i2 < allImageArr.length; i2++) {
-                        body.goodsLayerDecorationReqs.push({
-                            floorId: null, lang: "zh", key: "DecImage", type: "image",
-                            priority: sameSize ? i2 : i2 - 1,
-                            contentList: [{ imgUrl: allImageArr[i2], height: inputImageHeightValue, width: inputImageWidthValue }]
-                        });
-                    }
+                    body.materialImgUrl = urlOfSeq(materialSeq[0] || 1);
+                    body.goodsLayerDecorationReqs = detailSeq.map((n, idx) => ({
+                        floorId: null, lang: "zh", key: "DecImage", type: "image",
+                        priority: idx,
+                        contentList: [{ imgUrl: urlOfSeq(n), height: inputImageHeightValue, width: inputImageWidthValue }]
+                    }));
                     body.productSkcReqs[0].extCode = huohaoNew;
                     for (let i3 = 0; i3 < body.productSkcReqs[0].productSkuReqs.length; i3++) {
-                        body.productSkcReqs[0].productSkuReqs[i3].thumbUrl = sameSize
-                            ? allImageArr[skuImageIndexArr[i3] - 1]
-                            : allImageArr[skuImageIndexArr[i3]];
+                        body.productSkcReqs[0].productSkuReqs[i3].thumbUrl = urlOfSeq(skuImageIndexArr[i3]);
                         body.productSkcReqs[0].productSkuReqs[i3].extCode = huohaoNew;
                         body.productSkcReqs[0].productSkuReqs[i3].supplierPrice = Math.round(Number(skuPriceArr[i3]) * 100 * PriceMultiple);
                     }
