@@ -6,7 +6,7 @@
 // @match        https://agentseller.temu.com/goods/list*
 // @match        https://agentseller.temu.com/goods/edit*
 // @grant        none
-// @version      1.3.0
+// @version      1.4.0
 // @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // ==/UserScript==
@@ -616,12 +616,71 @@ function buildConfirmed(row, note) {
         barWrap.appendChild(bar);
         stat.appendChild(barWrap);
 
+        // 整体进度文字（含预计剩余时间）
+        const overall = el('div', 'margin-top:6px;font-size:12px;color:' + C.sub + ';', '');
+        stat.appendChild(overall);
+
+        // 当前款 + 四个步骤指示
+        const curBox = el('div', 'margin-top:10px;display:none;');
+        const curName = el('div', 'font-size:12px;color:' + C.text + ';font-weight:600;word-break:break-all;', '');
+        curBox.appendChild(curName);
+        const stepsRow = el('div', 'display:flex;gap:4px;margin-top:6px;');
+        const STEPS = [['check', '查重'], ['images', '传图'], ['draft', '建草稿'], ['submit', '提交']];
+        const stepEls = {};
+        STEPS.forEach(([k, label]) => {
+            const s = el('div', 'flex:1;text-align:center;font-size:11px;padding:5px 2px;border-radius:6px;background:' + C.bg + ';color:' + C.sub + ';transition:background .2s;', label);
+            s.className = 'wz-stepind';
+            stepsRow.appendChild(s);
+            stepEls[k] = s;
+        });
+        curBox.appendChild(stepsRow);
+        // 当前款的图片小进度
+        const imgRow = el('div', 'display:none;align-items:center;gap:8px;margin-top:6px;');
+        const imgText = el('div', 'font-size:11px;color:' + C.sub + ';flex:0 0 auto;', '');
+        const imgBarWrap = el('div', 'flex:1;height:4px;background:' + C.bg + ';border-radius:2px;overflow:hidden;');
+        const imgBar = el('div', 'height:100%;width:0;background:' + C.blue + ';transition:width .2s;');
+        imgBarWrap.appendChild(imgBar);
+        imgRow.appendChild(imgText);
+        imgRow.appendChild(imgBarWrap);
+        curBox.appendChild(imgRow);
+        stat.appendChild(curBox);
+
         const stage = el('div', 'margin-top:8px;font-size:12px;color:' + C.sub + ';min-height:16px;word-break:break-all;', '还没开始');
         stat.appendChild(stage);
 
         // 失败 / 待核对 列表
         const listWrap = el('div', 'margin-top:10px;display:none;');
         stat.appendChild(listWrap);
+
+        // 最近处理日志（新的在上面，最多留 30 条）
+        const logWrap = el('div', 'margin-top:10px;display:none;');
+        logWrap.appendChild(el('div', 'font-size:12px;color:' + C.sub + ';margin-bottom:4px;', '最近处理'));
+        const logList = el('div', 'max-height:150px;overflow-y:auto;');
+        logWrap.appendChild(logList);
+        stat.appendChild(logWrap);
+
+        const fmtDur = (ms) => {
+            const s = Math.round(ms / 1000);
+            if (s < 60) return s + ' 秒';
+            if (s < 3600) return Math.round(s / 60) + ' 分钟';
+            return (s / 3600).toFixed(1) + ' 小时';
+        };
+        const addLog = (r) => {
+            const map = {
+                done: ['✓', C.green], failed: ['✗', C.red],
+                uncertain: ['?', C.orange], skipped: ['–', C.sub]
+            };
+            const [icon, color] = map[r.state] || ['·', C.sub];
+            const item = el('div', 'display:flex;gap:6px;font-size:11px;padding:4px 0;border-top:1px solid ' + C.line + ';');
+            item.appendChild(el('span', 'color:' + color + ';flex:0 0 auto;font-weight:700;', icon));
+            const body = el('div', 'flex:1;min-width:0;word-break:break-all;');
+            body.appendChild(el('span', 'color:' + C.text + ';', (r.huohaoNew || r.huohao) + '　'));
+            body.appendChild(el('span', 'color:' + color + ';', r.reason || ''));
+            item.appendChild(body);
+            logList.insertBefore(item, logList.firstChild);
+            while (logList.children.length > 30) logList.removeChild(logList.lastChild);
+            logWrap.style.display = 'block';
+        };
 
         const runRow = el('div', 'display:flex;gap:8px;margin-top:10px;');
         const btnRetry = el('button', 'flex:1;border:1px solid ' + C.blue + ';background:#fff;color:' + C.blue + ';border-radius:10px;padding:8px;cursor:pointer;font-size:13px;display:none;', '只重跑失败项');
@@ -660,9 +719,41 @@ function buildConfirmed(row, note) {
         if (rundata.buttonSave) rundata.buttonSave.onclick = null;
         if (rundata.buttonSubmit) rundata.buttonSubmit.onclick = null;
 
+        // 进度计时：用来估算剩余时间
+        let runStartAt = 0, runStartDone = 0;
+        let firstStats = true;
+        const seenState = {};
+
         rundata.ui = {
             setStage(t) { stage.textContent = t || ''; },
-            setCurrent(huohao, i, n) { stage.textContent = "正在处理 " + huohao + "（" + i + "/" + n + "）"; },
+            setCurrent(huohao, i, n) {
+                stage.textContent = "正在处理 " + huohao + "（" + i + "/" + n + "）";
+                curName.textContent = "第 " + i + " / " + n + " 款：" + huohao;
+                curBox.style.display = 'block';
+                // 新一款开始：步骤条复位
+                STEPS.forEach(([k]) => {
+                    stepEls[k].style.background = C.bg;
+                    stepEls[k].style.color = C.sub;
+                });
+                imgRow.style.display = 'none';
+            },
+            setStep(key, info) {
+                const curIdx = STEPS.findIndex(x => x[0] === key);
+                if (curIdx < 0) return;
+                STEPS.forEach(([k], idx) => {
+                    const e = stepEls[k];
+                    if (idx < curIdx) { e.style.background = '#e6f7ea'; e.style.color = C.green; }
+                    else if (idx === curIdx) { e.style.background = C.blue; e.style.color = '#fff'; }
+                    else { e.style.background = C.bg; e.style.color = C.sub; }
+                });
+                if (key === 'images' && info && info.total) {
+                    imgRow.style.display = 'flex';
+                    imgText.textContent = '第 ' + info.seq + ' / ' + info.total + ' 张图';
+                    imgBar.style.width = Math.round(info.seq / info.total * 100) + '%';
+                } else if (key === 'submit') {
+                    imgRow.style.display = 'none';
+                }
+            },
             setRunning(on) {
                 btnGo.disabled = on;
                 btnGo.style.opacity = on ? '.5' : '1';
@@ -670,6 +761,13 @@ function buildConfirmed(row, note) {
                 mSubmit.radio.disabled = on;
                 btnStop.style.display = on ? 'block' : 'none';
                 btnRetry.style.display = on ? 'none' : (Number(nFail.textContent) > 0 ? 'block' : 'none');
+                if (on) {
+                    runStartAt = Date.now();
+                    runStartDone = 0;
+                } else {
+                    curBox.style.display = 'none';
+                    imgRow.style.display = 'none';
+                }
                 // 跑起来：收起前 3 步，把进度卡顶到眼前；跑完再展开
                 box.querySelectorAll('.wz-step').forEach(s => { s.style.display = on ? 'none' : ''; });
                 if (on && stat.scrollIntoView) stat.scrollIntoView({ block: 'start', behavior: 'smooth' });
@@ -683,6 +781,31 @@ function buildConfirmed(row, note) {
                 bar.style.width = pct + '%';
                 bar.style.background = s.failed || s.uncertain ? C.orange : C.green;
                 btnRetry.style.display = (!rundata.isUploading && s.failed > 0) ? 'block' : 'none';
+
+                // 整体进度文字 + 预计剩余
+                const doneNow = s.total - s.pending;
+                let txt = s.total ? ('已处理 ' + doneNow + ' / ' + s.total + ' 款（' + pct + '%）') : '还没有批次';
+                if (rundata.isUploading && runStartAt) {
+                    if (!runStartDone) runStartDone = doneNow;
+                    const processed = doneNow - runStartDone;
+                    if (processed > 0 && s.pending > 0) {
+                        const per = (Date.now() - runStartAt) / processed;
+                        txt += ' · 预计还需 ' + fmtDur(per * s.pending);
+                    }
+                }
+                overall.textContent = txt;
+
+                // 状态变了就记一条日志（首次加载只记状态，不刷屏）
+                (rows || []).forEach(r => {
+                    const prev = seenState[r.huohao];
+                    if (!firstStats && prev !== r.state &&
+                        (r.state === ROW_STATE.done || r.state === ROW_STATE.failed ||
+                         r.state === ROW_STATE.uncertain || r.state === ROW_STATE.skipped)) {
+                        addLog(r);
+                    }
+                    seenState[r.huohao] = r.state;
+                });
+                firstStats = false;
 
                 // 列表
                 listWrap.innerHTML = '';
@@ -1698,6 +1821,7 @@ async function captureTemplate(productId, name) {
 
                 try {
                     // ---------- 平台查重：店内已有这个货号 ----------
+                    if (ui.setStep) ui.setStep('check');
                     const pq = await postTemu("https://agentseller.temu.com/visage-agent-seller/product/skc/pageQuery",
                         { page: 1, pageSize: 20, skuExtCodes: [huohaoNew] });
                     if (!pq.result) {
@@ -1738,6 +1862,7 @@ async function captureTemplate(productId, name) {
                         const fi = fileInfo[j];
                         const seq = j + 1;
                         say("处理 " + huohaoNew + "：第 " + seq + "/" + totalImageCount + " 张图");
+                        if (ui.setStep) ui.setStep('images', { seq: seq, total: totalImageCount });
                         try {
                             // 平台按 MD5 查重：已存在的图直接拿地址，不重传字节
                             const createData = await postTemu("https://agentseller.temu.com/phoenix-mms/material/create", {
@@ -1776,6 +1901,7 @@ async function captureTemplate(productId, name) {
                     const allImageArr = images.map(x => x.url);
 
                     // ---------- 草稿：能复用就复用 ----------
+                    if (ui.setStep) ui.setStep('draft');
                     let draftId = reusableDraftId(row);
                     if (!draftId) {
                         const addData = await postTemu("https://agentseller.temu.com/visage-agent-seller/product/draft/add", { catId });
@@ -1819,6 +1945,7 @@ async function captureTemplate(productId, name) {
                     row = buildIntent(row, action, draftId);
                     await putRow(db, row);
                     say((action === "submit" ? "正在上架 " : "正在存草稿 ") + huohaoNew);
+                    if (ui.setStep) ui.setStep('submit', { action: action });
 
                     let addData;
                     try {
