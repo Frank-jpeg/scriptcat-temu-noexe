@@ -1,12 +1,12 @@
 // ==UserScript==
-// @name         商品上架全托版自改版 v1.7.10
+// @name         商品上架全托版自改版 v1.7.11
 // @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
 // @description  上架商品（全托管）；断点续传、可续跑失败项；表格/图片/模板在浏览器内处理，不依赖杨总下载器
 // @author       TonyTonyYang（改造：去除下载器依赖 + 续传）
 // @match        https://agentseller.temu.com/goods/list*
 // @match        https://agentseller.temu.com/goods/edit*
 // @grant        none
-// @version      1.7.10
+// @version      1.7.11
 // @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // ==/UserScript==
@@ -140,6 +140,7 @@ function buildIntent(row, action, draftId) {
 function buildDone(row, action, note) {
     return Object.assign({}, row, {
         state: ROW_STATE.done,
+        [action === 'submit' ? 'publishedAt' : 'draftSavedAt']: Date.now(),
         action: action,
         reason: note || (action === 'submit' ? '上架成功' : '草稿已保存'),
         updatedAt: Date.now()
@@ -183,17 +184,22 @@ function retryableRows(rows, action) {
 }
 
 // 批次指纹：同一个表格 + 同一个文件夹 → 同一批
-function listingResultsCsv(rows) {
+function listingResultsCsv(rows, run) {
+    const fmt = t => Number.isFinite(t) && t>0 ? new Date(t+8*3600000).toISOString().slice(0,19).replace('T',' ') : '';
+    const mode = a => a==='submit'?'正式上架':a==='save'?'只存草稿':'';
     const states={done:'成功',failed:'失败',uncertain:'待核对',skipped:'跳过',pending:'未处理',images:'图片处理中',draft:'已建草稿'};
     const cell = value => {
         let s=String(value ?? '');
         if (/^[\s]*[=+@-]|^[\t\r\n]/.test(s)) s="'"+s;
         return '"'+s.replace(/"/g,'""')+'"';
     };
-    const data=[['商品文件夹或原货号','提交货号','操作','状态','草稿 ID','SPU ID','原因或结果']];
+    const data=[['商品文件夹或原货号','提交货号','本次操作','本次结果','本次原因','本次判定时间（北京时间）','账本操作','账本状态','草稿 ID','SPU ID','账本原因或结果','草稿保存成功时间（北京时间）','上架提交成功时间（北京时间）']];
     for (const raw of rows) {
-        const r=recoverState(raw), action=r.attemptAction || r.action;
-        data.push([r.folder || r.huohao,r.huohaoNew || r.huohao,action==='submit'?'正式上架':action==='save'?'只存草稿':'',states[r.state] || r.state,r.draftId,r.spuId,r.reason]);
+        const r=recoverState(raw), attempt=run?.get(r.huohao);
+        // 老版本 buildDone 只在确认成功时以这些固定原因写 updatedAt。人工确认时间不能用作平台回执时间。
+        const oldTime = (a,note)=>r.state==='done' && r.action===a && r.reason===note ? r.updatedAt : null;
+        data.push([r.folder || r.huohao,r.huohaoNew || r.huohao,mode(attempt?.action),attempt?.status,attempt?.reason,fmt(attempt?.at),mode(r.attemptAction || r.action),states[r.state] || r.state,r.draftId,r.spuId,r.reason,
+            fmt(r.draftSavedAt || oldTime('save','草稿已保存')),fmt(r.publishedAt || oldTime('submit','上架成功'))]);
     }
     return '\uFEFF'+data.map(row=>row.map(cell).join(',')).join('\r\n');
 }
@@ -352,7 +358,7 @@ function buildConfirmed(row, note) {
 }
 
     // 由 build.py 注入，与脚本头 @version 保持一致。
-    const SCRIPT_VERSION = '1.7.10';
+    const SCRIPT_VERSION = '1.7.11';
     // ===== 图片规则 / SKU 配置：统一给界面与执行前校验使用 =====
     function listingSkus(productModel) {
         const skcs = productModel && productModel.model && productModel.model.productSkcReqs;
@@ -1111,6 +1117,8 @@ function buildConfirmed(row, note) {
 
         // ---------- 统计区 ----------
         const stat = card('进度', '');
+        const runResult = el('div', 'display:none;margin:6px 0 10px;padding:8px 10px;border-radius:7px;background:#edf4f8;color:#24485e;font-weight:600;');
+        runResult.className = 'wz-run-result'; stat.appendChild(runResult);
         const nums = el('div', 'display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:6px 0 10px;');
         const mkNum = (label, color) => {
             const cell = el('div', 'background:' + C.bg + ';border-radius:10px;padding:8px 4px;text-align:center;');
@@ -1120,7 +1128,7 @@ function buildConfirmed(row, note) {
             nums.appendChild(cell);
             return v;
         };
-        const nDone = mkNum('成功', C.green);
+        const nDone = mkNum('本批累计成功', C.green);
         const nFail = mkNum('失败', C.red);
         const nUnc = mkNum('待核对', C.orange);
         const nLeft = mkNum('剩余', C.text);
@@ -1203,11 +1211,11 @@ function buildConfirmed(row, note) {
         const runRow = el('div', 'display:flex;gap:8px;margin-top:10px;');
         const btnRetry = el('button', 'flex:1;border:1px solid ' + C.blue + ';background:#fff;color:' + C.blue + ';border-radius:10px;padding:8px;cursor:pointer;font-size:13px;display:none;', '只重跑失败项');
         const btnStop = el('button', 'flex:1;border:1px solid ' + C.line + ';background:#fff;color:' + C.text + ';border-radius:10px;padding:8px;cursor:pointer;font-size:13px;display:none;', '停止');
-        let resultRows=[];
+        let resultRows=[], runRows=null;
         const exportBtn=el('button','flex:1;border:1px solid '+C.line+';background:#fff;color:'+C.text+';border-radius:10px;padding:8px;cursor:pointer;font-size:13px;display:none;', '导出本批结果（CSV）');
         exportBtn.addEventListener('click',()=>{
             if (!resultRows.length) return;
-            const a=document.createElement('a'), url=URL.createObjectURL(new Blob([listingResultsCsv(resultRows)],{type:'text/csv;charset=utf-8'}));
+            const a=document.createElement('a'), url=URL.createObjectURL(new Blob([listingResultsCsv(resultRows,runRows)],{type:'text/csv;charset=utf-8'}));
             a.href=url; a.download='TEMU上架结果_'+String(mallId)+'_'+new Date().toISOString().replace(/[:.]/g,'-')+'.csv';
             document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),2000);
         });
@@ -1254,6 +1262,8 @@ function buildConfirmed(row, note) {
         const seenState = {};
 
         rundata.ui = {
+            setRunRows(rows) { runRows=rows; },
+            setRunResult(t) { runResult.textContent=t; runResult.style.display=t?'block':'none'; },
             setStage(t) { stage.textContent = t || ''; },
             setProductStep(code,index,total,key,info){
                 let node=activeSteps.get(code);
@@ -1291,6 +1301,8 @@ function buildConfirmed(row, note) {
                 }
             },
             setRunning(on) {
+                exportBtn.disabled=on;
+                if (on) { runRows=null; resultRows=[]; exportBtn.style.display='none'; runResult.textContent=''; runResult.style.display='none'; }
                 btnGo.disabled = on;
                 btnGo.style.opacity = on ? '.5' : '1';
                 mSave.radio.disabled = on;
@@ -2611,12 +2623,29 @@ async function captureTemplate(productId, name) {
                 : rows.filter(r => decideRun(r, action).run);
 
 
+            // 仅用于本次展示，不把历史完成改写成 skipped，也不改变续跑判定。
+            const queued = new Set(todo.map(r => r.huohao));
+            const runRows = new Map();
+            const record = (r,status,reason,at=Date.now()) => runRows.set(r.huohao,{action,status,reason,at});
+            for (const r of rows) {
+                if (queued.has(r.huohao)) record(r,'未处理','尚未开始',null);
+                else if (recoverState(r).state===ROW_STATE.uncertain) record(r,'待核对','此前回执不明，未重发');
+                else record(r,'跳过',r.state===ROW_STATE.done?'此前已完成相同操作，本次未重复提交':(r.reason || '此前已跳过'));
+            }
+            ui.setRunRows?.(runRows);
+            const history = summarize(rows.filter(r => !queued.has(r.huohao)));
+            let savedNow = 0, skippedNow = 0;
+            const reportRun = () => {
+                const parts = [(action === 'save' ? '本次存草稿成功 ' : '本次上架成功 ') + savedNow + ' 款'];
+                if (history.done) parts.push('此前已完成 ' + history.done + ' 款，本次跳过');
+                if (skippedNow) parts.push('本次按货号规则跳过 ' + skippedNow + ' 款');
+                if (history.skipped) parts.push('此前已跳过 ' + history.skipped + ' 款');
+                if (history.uncertain) parts.push('此前待核对 ' + history.uncertain + ' 款，未重发');
+                ui.setRunResult?.(parts.join('；'));
+            };
+            reportRun();
             if (!todo.length) {
-                const s = summarize(rows);
-                const msg = s.uncertain > 0
-                    ? "没有可继续的款：有 " + s.uncertain + " 款回执不明，需要你到平台核对"
-                    : "这批没有需要处理的款";
-                say(msg);
+                say('本次未上传图片，也未提交商品。' + (history.uncertain ? '请先到平台核对待核对的款。' : ''));
                 return await finish();
             }
 
@@ -2628,7 +2657,14 @@ async function captureTemplate(productId, name) {
             };
             await runListingProducts(todo,()=>rundata.stopRequested || hitDailyLimit || hitRateLimit,async (item,index,submit,halted)=>{
                 let row=item;
+                record(item,'处理中','正在处理',null);
+                const terminal = async (r) => {
+                    await putRow(db,r);
+                    record(r,({done:'成功',failed:'失败',uncertain:'待核对',skipped:'跳过'})[r.state] || '未完成',r.reason || '');
+                };
                 row = {...row, attemptAction:action};
+                if (!row.draftSavedAt && item.state===ROW_STATE.done && item.action==='save' && item.reason==='草稿已保存') row.draftSavedAt=item.updatedAt;
+                if (!row.publishedAt && item.state===ROW_STATE.done && item.action==='submit' && item.reason==='上架成功') row.publishedAt=item.updatedAt;
 
                 const huohao = row.huohao;
                 const huohaoNew = row.huohaoNew || huohao;
@@ -2641,7 +2677,7 @@ async function captureTemplate(productId, name) {
                 // ---------- 排除货号 ----------
                 if (expHuohao.indexOf(huohao) > -1 || expHuohao.indexOf(huohaoNew) > -1) {
                     row = Object.assign({}, row, { state: ROW_STATE.skipped, reason: "在排除名单里", updatedAt: Date.now() });
-                    await putRow(db, row); await refresh(); return;
+                    await terminal(row); skippedNow++; reportRun(); await refresh(); return;
                 }
 
                 // ---------- 标题 ----------
@@ -2651,14 +2687,14 @@ async function captureTemplate(productId, name) {
                 }
                 if (productName.length < 60) {
                     row = buildFailed(row, "标题太短（" + productName.length + " 字，至少 60 字），在表格里把标题写长一点");
-                    await putRow(db, row); await refresh(); return;
+                    await terminal(row); await refresh(); return;
                 }
                 if (NeedCheckTitle && sensitiveWordFiltering && sensitiveWordFiltering.length > 0) {
                     const t = productName.replace(/\r? |\r/g, '').toLowerCase();
                     const hit = sensitiveWordFiltering.find(w => t.includes(w));
                     if (hit) {
                         row = buildFailed(row, "标题里有敏感词「" + hit + "」，改一下表格里的标题");
-                        await putRow(db, row); await refresh(); return;
+                        await terminal(row); await refresh(); return;
                     }
                 }
 
@@ -2669,14 +2705,14 @@ async function captureTemplate(productId, name) {
                         { page: 1, pageSize: 20, skuExtCodes: [huohaoNew] });
                     if (!pq.result) {
                         row = buildFailed(row, "查店内是否已有这个货号时接口报错");
-                        await putRow(db, row); await refresh(); return;
+                        await terminal(row); await refresh(); return;
                     }
                     if (pq.result.total > 0 && pq.result.pageItems[0].removeStatus != 1) {
                         row = Object.assign({}, row, {
                             state: ROW_STATE.skipped, action,
                             reason: "店内已经有这个货号了，没重复发", updatedAt: Date.now()
                         });
-                        await putRow(db, row); await refresh(); return;
+                        await terminal(row); skippedNow++; reportRun(); await refresh(); return;
                     }
 
                     // ---------- 图片 ----------
@@ -2710,7 +2746,7 @@ async function captureTemplate(productId, name) {
                         }, halted);
                     } catch (e) {
                         detectRate(e.message);
-                        row=buildFailed(row,friendlyReason(e.message)); await putRow(db,row); await refresh();
+                        row=buildFailed(row,friendlyReason(e.message)); await terminal(row); await refresh();
                         return;
                     }
                     if (!images || halted()) { say('已停止，未提交当前商品'); return; }
@@ -2761,11 +2797,11 @@ async function captureTemplate(productId, name) {
                             if(typeof addData?.success!=='boolean' || (addData.success && !addData.result?.productDraftId)) throw new Error('缺少草稿号');
                         } catch(e){
                             row={...row,state:ROW_STATE.uncertain,reason:'建草稿回执不明确，请先到草稿箱核对，不自动重建',updatedAt:Date.now()};
-                            await putRow(db,row);await refresh();return;
+                            await terminal(row);await refresh();return;
                         }
                         if (!addData || !addData.success) {
                             row = buildFailed(row, "建草稿失败：" + ((addData && addData.errorMsg) || "接口没返回结果"));
-                            await putRow(db, row); await refresh(); return;
+                            await terminal(row); await refresh(); return;
                         }
                         draftId = addData.result.productDraftId;
                         row = Object.assign({}, row, { draftId: String(draftId), state: ROW_STATE.draft, updatedAt: Date.now() });
@@ -2793,7 +2829,7 @@ async function captureTemplate(productId, name) {
                             reason: "提交请求中断，没收到回执。已停止重发，请到平台核对这一款到底成没成",
                             updatedAt: Date.now()
                         });
-                        await putRow(db, row); await refresh(); return;
+                        await terminal(row); await refresh(); return;
                     }
 
                     if (addData && addData.success) {
@@ -2806,7 +2842,7 @@ async function captureTemplate(productId, name) {
                             } catch (error) {
                                 row = Object.assign({}, row, {state: ROW_STATE.uncertain, updatedAt: Date.now(),
                                     reason: '草稿已保存，核对未通过：' + error.message});
-                                await putRow(db, row); await refresh(); return;
+                                await terminal(row); await refresh(); return;
                             }
                         }
                         row = buildDone(row, action, action === "submit" ? "上架成功" : "草稿已保存");
@@ -2814,14 +2850,15 @@ async function captureTemplate(productId, name) {
                             const spu=addData.result?.productId ?? addData.result?.spuId;
                             if (/^[1-9]\d*$/.test(String(spu))) row.spuId=String(spu);
                         }
-                        await putRow(db, row);
+                        await terminal(row);
+                        savedNow++; reportRun();
                         if (action === "submit") console.log(getNowStr() + " 上架成功：", huohaoNew);
                         else console.log(getNowStr() + " 保存草稿成功：", huohaoNew);
                     } else {
                         const msg = (addData && addData.errorMsg) || "接口没返回结果";
                         // 失败保留草稿（原来会删掉，续跑时就没法复用了）
                         row = buildFailed(row, friendlyReason(msg));
-                        await putRow(db, row);
+                        await terminal(row);
                         console.log("提交失败：", huohaoNew, msg);
                         if (/已超出当日发品限制|已超出今日发品数量限制|创建商品数量超过当日额度|创建商品数量达到上限/.test(msg)) {
                             hitDailyLimit = true;
@@ -2836,12 +2873,13 @@ async function captureTemplate(productId, name) {
                     if ([ROW_STATE.submitting, ROW_STATE.uncertain, ROW_STATE.done].includes(row.state)) {
                         if (row.state === ROW_STATE.submitting) row = recoverState(row);
                     } else row = buildFailed(row, friendlyReason(error && error.message));
-                    try { await putRow(db, row); } catch (e2) { console.log(e2); }
+                    try { await terminal(row); } catch (e2) { console.log(e2); }
                     await refresh();
                 }
-                } finally { ui.clearProductStep?.(huohaoNew); }
+                } finally { if(runRows.get(item.huohao)?.status==='处理中') record(item,'未完成','中断或停止，未确认完成'); ui.clearProductStep?.(huohaoNew); }
             });
 
+            for (const r of todo) if (runRows.get(r.huohao)?.status==='未处理') record(r,'未处理','本次停止领取新款');
             const s = await refresh();
             if (hitDailyLimit) {
                 say("今天的发品额度用完了，已停在断点。明天打开面板点「继续」就能接着跑");

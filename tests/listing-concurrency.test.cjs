@@ -40,7 +40,18 @@ test('结果 CSV 导出全批、保留待核对状态和缺失 ID，正确转义
  const x=src.indexOf('function listingResultsCsv('), y=src.indexOf('function batchKeyOf(',x);
  const r=src.indexOf('const ROW_STATE ='), t=src.indexOf('function decideRun(',r);
  const csv=vm.runInNewContext(src.slice(r,t)+src.slice(x,y)+';listingResultsCsv')([{huohao:'old',huohaoNew:'new',state:'submitting',action:'submit',draftId:'123'},{huohao:'=1+2',state:'failed',reason:'缺图,"03"'}]);
- assert.match(csv,/new","正式上架","待核对","123",""/);assert.match(csv,/'=1\+2/);assert.match(csv,/"缺图,""03"""/);assert.equal(csv.split('\r\n').length,3);
+ assert.match(csv,/"正式上架","待核对","123",""/);assert.match(csv,/'=1\+2/);assert.match(csv,/"缺图,""03"""/);assert.equal(csv.split('\r\n').length,3);
+});
+
+test('同批再点存草稿：本次跳过，历史仍是成功，跳过时间不是上架时间',()=>{
+ const x=src.indexOf('function listingResultsCsv('), y=src.indexOf('function batchKeyOf(',x),r=src.indexOf('const ROW_STATE ='),t=src.indexOf('function decideRun(',r);
+ const emit=vm.runInNewContext(src.slice(r,t)+src.slice(x,y)+';listingResultsCsv');
+ const prev=Date.UTC(2026,11,8,2),now=prev+3600000;
+ const row={huohao:'A',action:'save',state:'done',reason:'草稿已保存',updatedAt:prev,draftId:'12'};
+ const csv=emit([row],new Map([['A',{action:'save',status:'跳过',reason:'此前已完成',at:now}]]));
+ assert.match(csv,/"跳过","此前已完成","2026-12-08 11:00:00","只存草稿","成功"/);assert.match(csv,/"2026-12-08 10:00:00",""$/);
+ assert.match(emit([{...row,reason:'人工确认已完成'}]),/"人工确认已完成","",""$/);
+ assert.match(emit([{...row,action:'submit',reason:'上架成功',draftSavedAt:prev,publishedAt:now}]),/"2026-12-08 10:00:00","2026-12-08 11:00:00"$/);
 });
 
 const runProducts=vm.runInNewContext(src.slice(a,b)+';runListingProducts',{URL});
