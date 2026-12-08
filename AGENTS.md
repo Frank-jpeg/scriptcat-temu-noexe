@@ -10,6 +10,7 @@
 
 - 修改任意 `.user.js` 后，必须提高脚本头部 `@version`，否则 ScriptCat / 油猴可能不会更新。
 - 如果同一脚本内存在 `NOEXE_UI_VERSION`、`SCRIPT_VERSION` 或 `VERSION`，版本号要和 `@version` 同步。
+- 商品上架脚本的面板标题必须显示当前版本号，放在店铺名前，便于用户确认实际运行版本；从构建版本注入，不独立手写。
 - `@updateURL` 和 `@downloadURL` 必须指向 `https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/...`。
 - 重命名 `.user.js` 时，必须同步脚本头 `@updateURL` / `@downloadURL`、README 安装地址，并告诉用户旧脚本要重装一次。
 - 旧地址 `jianpanlan0-svg/scriptcat-temu-noexe` 依赖 GitHub 转移重定向；不要在旧账号重新创建同名仓库。

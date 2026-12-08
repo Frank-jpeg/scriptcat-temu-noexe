@@ -1,12 +1,12 @@
 // ==UserScript==
-// @name         商品上架全托版自改版 v1.7.4
+// @name         商品上架全托版自改版 v1.7.5
 // @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
 // @description  上架商品（全托管）；断点续传、可续跑失败项；表格/图片/模板在浏览器内处理，不依赖杨总下载器
 // @author       TonyTonyYang（改造：去除下载器依赖 + 续传）
 // @match        https://agentseller.temu.com/goods/list*
 // @match        https://agentseller.temu.com/goods/edit*
 // @grant        none
-// @version      1.7.4
+// @version      1.7.5
 // @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // ==/UserScript==
@@ -336,6 +336,8 @@ function buildConfirmed(row, note) {
     });
 }
 
+    // 由 build.py 注入，与脚本头 @version 保持一致。
+    const SCRIPT_VERSION = '1.7.5';
     // ===== 图片规则 / SKU 配置：统一给界面与执行前校验使用 =====
     function listingSkus(productModel) {
         const skcs = productModel && productModel.model && productModel.model.productSkcReqs;
@@ -354,7 +356,7 @@ function buildConfirmed(row, note) {
     function listingSkuName(productModel, i) {
         const sku = listingSkus(productModel)[i] || {};
         const skc = productModel && productModel.model && productModel.model.productSkcReqs[0];
-        const parts = [listingSpecText(skc && skc.productSkcSpecList), listingSpecText(sku.productSkuSpecList)].filter(Boolean);
+        const parts = [listingSpecText(skc && (skc.mainProductSkuSpecReqs || skc.productSkcSpecList)), listingSpecText(sku.productSkuSpecReqs || sku.productSkuSpecList)].filter(Boolean);
         return parts.length ? parts.join(' / ') : '规格名称未提供（模板第 ' + (i + 1) + ' 个 SKU）';
     }
 
@@ -481,7 +483,7 @@ function buildConfirmed(row, note) {
         const headLeft = el('div', 'display:flex;align-items:center;gap:6px;min-width:0;');
         const grip = el('span', 'color:#c7c7cc;font-size:15px;line-height:1;', '⠿');
         grip.className = 'wz-grip';
-        const titleEl = el('div', 'font-size:16px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;', '批量上架 · ' + (mallName || ''));
+        const titleEl = el('div', 'font-size:16px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;', '批量上架 v' + SCRIPT_VERSION + ' · ' + (mallName || ''));
         titleEl.className = 'wz-title';
         headLeft.appendChild(grip);
         headLeft.appendChild(titleEl);
@@ -1741,12 +1743,13 @@ function buildTemplateModel(queryResult) {
 
     model.productSkcReqs = [{
         extCode: '',
-        productSkcSpecList: skc.productSkcSpecList || [],
+        // 主销售规格在提交体中必须叫 mainProductSkuSpecReqs；查询结果使用 productSkcSpecList。
+        mainProductSkuSpecReqs: stripIds(skc.productSkcSpecList || []),
         productSkuReqs: skuList.map(sku => ({
             extCode: '',
             thumbUrl: '',
             supplierPrice: 0,
-            productSkuSpecList: sku.productSkuSpecList || [],
+            productSkuSpecReqs: stripIds(sku.productSkuSpecList || []),
             productSkuWhExtAttr: sku.productSkuWhExtAttr || {},
             productSkuSaleExtAttr: sku.productSkuSaleExtAttr || {},
             productSkuNonAuditExtAttr: sku.productSkuNonAuditExtAttr || {},
@@ -1763,6 +1766,30 @@ function buildTemplateModel(queryResult) {
     model.productDraftId = null;
 
     return { model, catId, skuCount: skuList.length, defaultPricesCents, defaultImages };
+}
+
+// 老模板保留查询字段：只在提交副本里迁移，不改本店已保存的模板。
+// 官方 4332.77c85a54.chunk.js 和上游动态 SKU 脚本均提交 productSkuSpecReqs。
+function buildListingSubmitModel(savedModel) {
+    const model = JSON.parse(JSON.stringify(savedModel));
+    const skcs = model && model.productSkcReqs;
+    if (!Array.isArray(skcs) || skcs.length !== 1 || !Array.isArray(skcs[0].productSkuReqs) || !skcs[0].productSkuReqs.length)
+        throw new Error('模板规格不完整，请重新存一次模板');
+    // 兼容旧模板：主规格和 SKU 规格都从查询字段迁移到提交字段。
+    const skc = skcs[0];
+    const mainSpecs = skc.mainProductSkuSpecReqs !== undefined ? skc.mainProductSkuSpecReqs : skc.productSkcSpecList;
+    if (!Array.isArray(mainSpecs) || !mainSpecs.length)
+        throw new Error('模板主销售规格为空，请打开原商品重新存一次模板');
+    skc.mainProductSkuSpecReqs = mainSpecs;
+    delete skc.productSkcSpecList;
+    skc.productSkuReqs.forEach((sku, i) => {
+        const specs = sku.productSkuSpecReqs !== undefined ? sku.productSkuSpecReqs : sku.productSkuSpecList;
+        if (!Array.isArray(specs) || !specs.length)
+            throw new Error('模板第 ' + (i + 1) + ' 个规格信息为空，请打开原商品重新存一次模板');
+        sku.productSkuSpecReqs = specs;
+        delete sku.productSkuSpecList;
+    });
+    return model;
 }
 
 
@@ -2296,6 +2323,9 @@ async function captureTemplate(productId, name) {
                 inputSKUIndex: rundata.inputSKUIndex.value, inputSKUPrice: rundata.inputSKUPrice.value
             })));
             if (settingsErrors.length) { fail(settingsErrors.join("\n")); return await finish(); }
+            // 请求前确认真实规格齐全；旧模板字段只在副本里转换。
+            try { buildListingSubmitModel(rundata.productModel.model); }
+            catch (e) { fail(e.message); return await finish(); }
 
             let inputSKUImageIndexValue = rundata.inputSKUIndex.value.replaceAll("，", ",");
             const skuImageIndexArr = inputSKUImageIndexValue.split(",");
@@ -2552,7 +2582,7 @@ async function captureTemplate(productId, name) {
 
                     // ---------- 组装提交体（与原脚本一致）----------
                     // 每款独立复制，避免运行时的标题/图片/货号污染保存的模板。
-                    const body = JSON.parse(JSON.stringify(rundata.productModel.model));
+                    const body = buildListingSubmitModel(rundata.productModel.model);
                     body.productDraftId = draftId;
                     body.productName = productName;
                     // 图片放置规则完全按面板的序号：allImageArr 下标 = 序号 - 1
