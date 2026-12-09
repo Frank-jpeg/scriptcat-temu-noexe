@@ -1,12 +1,12 @@
 // ==UserScript==
-// @name         商品上架全托版自改版 v1.7.17
+// @name         商品上架全托版自改版 v1.7.18
 // @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
 // @description  上架商品（全托管）；断点续传、可续跑失败项；表格/图片/模板在浏览器内处理，不依赖杨总下载器
 // @author       TonyTonyYang（改造：去除下载器依赖 + 续传）
 // @match        https://agentseller.temu.com/goods/list*
 // @match        https://agentseller.temu.com/goods/edit*
 // @grant        none
-// @version      1.7.17
+// @version      1.7.18
 // @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // ==/UserScript==
@@ -358,7 +358,7 @@ function buildConfirmed(row, note) {
 }
 
     // 由 build.py 注入，与脚本头 @version 保持一致。
-    const SCRIPT_VERSION = '1.7.17';
+    const SCRIPT_VERSION = '1.7.18';
     // ===== 图片规则 / SKU 配置：统一给界面与执行前校验使用 =====
     function listingSkus(productModel) {
         const skcs = productModel && productModel.model && productModel.model.productSkcReqs;
@@ -473,6 +473,11 @@ function buildConfirmed(row, note) {
 
     // ===== 向导界面：四步 + 统计 + 失败列表 =====
     // 不重写原有控件，只把它们重新分组、加统计区、换按钮文字。
+    const listingComplianceStatement = Object.freeze({
+        protocolVersion: 'V1.0',
+        protocolUrl: 'https://bdl.cdnfe.com/upload_bdl/seller-protocol/00f56a69-7bee-4768-8cef-e1682ffd58e3.html'
+    });
+
     function installWizard(rundata) {
         const C = {
             bg: '#f2f2f7', card: '#ffffff', line: '#e5e5ea',
@@ -1006,6 +1011,21 @@ function buildConfirmed(row, note) {
         const mSubmit = mkMode('submit', '正式上架', '会真的发布出去，不能撤销', true);
         mSave.radio.checked = true;
         step4.appendChild(modeWrap);
+        const agreement = el('div', 'margin:8px 0;');
+        const consentLabel = el('label', 'cursor:pointer;');
+        const consent = el('input');
+        consent.type = 'checkbox';
+        consent.className = 'wz-compliance-consent';
+        consentLabel.append(consent, ' 我已阅读并同意本批商品适用的');
+        const terms = el('a', 'color:' + C.blue, '《商品合规声明》');
+        terms.href = listingComplianceStatement.protocolUrl;
+        terms.target = '_blank';
+        terms.rel = 'noopener noreferrer';
+        agreement.append(consentLabel, terms);
+        step4.appendChild(agreement);
+        for (const input of [rundata.selectedModel, rundata.inputExcelPath, rundata.inputImagePath]) {
+            input.addEventListener('change', () => { consent.checked = false; });
+        }
 
         const btnGo = el('button', 'width:100%;border:none;color:#fff;border-radius:10px;padding:11px;cursor:pointer;font-size:15px;font-weight:600;', '开始存草稿');
         step4.appendChild(btnGo);
@@ -1015,6 +1035,8 @@ function buildConfirmed(row, note) {
         // 选中的模式变危险时，按钮跟着变色提醒
         const syncGo = () => {
             const isSubmit = mSubmit.radio.checked;
+            agreement.hidden = !isSubmit;
+            consent.checked = false;
             btnGo.textContent = isSubmit ? '确认上架' : '开始存草稿';
             btnGo.style.background = isSubmit ? C.orange : C.blue;
             [mSave, mSubmit].forEach(m => {
@@ -1147,20 +1169,25 @@ function buildConfirmed(row, note) {
         const currentAction = () => (mSubmit.radio.checked ? 'submit' : 'save');
         const actionName = (a) => (a === 'submit' ? '上架' : '存草稿');
 
-        btnGo.addEventListener('click', () => {
+        function startBatch(action, onlyRetry) {
             if (rundata.validateListingSettings().length) return;
-            const action = currentAction();
+            const options = {onlyRetry};
             if (action === 'submit') {
-                if (!confirm("确认要正式上架吗？\n\n上架后商品会真的发布出去，不能撤销。\n建议先选「只存草稿」跑一遍，检查没问题再上架。")) return;
+                if (!mSubmit.radio.checked) { mSubmit.radio.checked = true; syncGo(); }
+                if (!consent.checked) {
+                    stage.textContent = '请先阅读并勾选本批商品适用的《商品合规声明》';
+                    consent.focus();
+                    return;
+                }
+                if (!confirm(onlyRetry ? '确认正式上架本批失败项吗？' : '确认正式上架本批商品吗？')) return;
+                options.statement = listingComplianceStatement;
+                consent.checked = false;
             }
             rundata._lastAction = action;
-            mainFun(rundata, actionName(action));
-        });
-
-        // 重跑沿用上次跑的模式，而不是现在选的那个（避免中途改主意）
-        btnRetry.addEventListener('click', () => {
-            mainFun(rundata, actionName(rundata._lastAction || 'save'), { onlyRetry: true });
-        });
+            mainFun(rundata, actionName(action), options);
+        }
+        btnGo.addEventListener('click', () => startBatch(currentAction(), false));
+        btnRetry.addEventListener('click', () => startBatch(rundata._lastAction || 'save', true));
         btnStop.addEventListener('click', () => { rundata.stopRequested = true; stage.textContent = "正在停止…（当前这张图传完就停）"; });
 
         // 覆盖原有按钮，避免旧监听重复触发
@@ -2442,6 +2469,10 @@ async function captureTemplate(productId, name) {
         const fail = (t) => { if (rundata.infoDiv) rundata.infoDiv.textContent = t; if (ui.setStage) ui.setStage(t); };
 
         if (rundata.isUploading) return;
+        if (action === 'submit' && opts.statement !== listingComplianceStatement) {
+            fail('请在批量上架面板选择正式上架，阅读并勾选《商品合规声明》');
+            return;
+        }
         if (rundata.validateListingSettings && rundata.validateListingSettings().length) return;
         rundata.isUploading = true;
         rundata.stopRequested = false;
@@ -2756,6 +2787,8 @@ async function captureTemplate(productId, name) {
                     // ---------- 组装提交体（与原脚本一致）----------
                     // 每款独立复制，避免运行时的标题/图片/货号污染保存的模板。
                     const body = JSON.parse(JSON.stringify(submitTemplate));
+                    if (action === 'submit') body.productComplianceStatementReq = {...listingComplianceStatement};
+                    else delete body.productComplianceStatementReq;
                     if (listingSizeOverride) {
                         body.sizeTemplateIds[0] = listingSizeOverride;
                         body.showSizeTemplateIds = [listingSizeOverride, ...(body.showSizeTemplateIds || []).slice(1)];
