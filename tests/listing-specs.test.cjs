@@ -25,6 +25,13 @@ test('旧模板提交副本迁移主规格和每个 SKU，原模板保持不变'
  const model=legacyFixture(), before=JSON.stringify(model), skc=ctx.buildListingSubmitModel(model).productSkcReqs[0];
  assert.deepEqual(plain(skc.mainProductSkuSpecReqs),mainSpecs); assert.equal('productSkcSpecList' in skc,false); assert.deepEqual(plain(skc.productSkuReqs[0].productSkuSpecReqs),skuSpecs); assert.deepEqual(plain(skc.productSkuReqs[1].productSkuSpecReqs),secondSkuSpecs); assert.equal('productSkuSpecList' in skc.productSkuReqs[0],false); assert.equal(skc.productSkuReqs[0].supplierPrice,1785); assert.equal(JSON.stringify(model),before);
 });
+test('每个新款 SKU 显式提交空条码列表，兼容缺字段的旧模板，保留原有重量', () => {
+ const model=legacyFixture(), skus=model.productSkcReqs[0].productSkuReqs;
+ skus[1].productSkuWhExtAttrReq={productSkuWeightReq:{value:260000},productSkuBarCodeReqs:[{code:'original-item-only',codeType:1}]};
+ const before=structuredClone(model), body=plain(ctx.buildListingSubmitModel(model));
+ const attrs=body.productSkcReqs[0].productSkuReqs.map(s=>s.productSkuWhExtAttrReq);
+ assert.deepEqual(attrs,[{productSkuBarCodeReqs:[]},{productSkuWeightReq:{value:260000},productSkuBarCodeReqs:[]}]);assert.deepEqual(model,before);
+});
 test('正确的提交字段优先，不被旧查询字段覆盖', () => {
  const model=legacyFixture(); model.productSkcReqs[0].mainProductSkuSpecReqs=structuredClone(mainSpecs); model.productSkcReqs[0].productSkuReqs[0].productSkuSpecReqs=structuredClone(skuSpecs); model.productSkcReqs[0].productSkuReqs[0].productSkuSpecList=[{specId:999,specName:'旧值'}];
  const body=ctx.buildListingSubmitModel(model); assert.deepEqual(plain(body.productSkcReqs[0].mainProductSkuSpecReqs),mainSpecs); assert.deepEqual(plain(body.productSkcReqs[0].productSkuReqs[0].productSkuSpecReqs),skuSpecs);
