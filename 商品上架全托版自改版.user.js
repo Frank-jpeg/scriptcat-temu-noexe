@@ -1,12 +1,12 @@
 // ==UserScript==
-// @name         商品上架全托版自改版 v1.7.19
+// @name         商品上架全托版自改版 v1.7.20
 // @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
 // @description  上架商品（全托管）；断点续传、可续跑失败项；表格/图片/模板在浏览器内处理，不依赖杨总下载器
 // @author       TonyTonyYang（改造：去除下载器依赖 + 续传）
 // @match        https://agentseller.temu.com/goods/list*
 // @match        https://agentseller.temu.com/goods/edit*
 // @grant        none
-// @version      1.7.19
+// @version      1.7.20
 // @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // ==/UserScript==
@@ -358,7 +358,7 @@ function buildConfirmed(row, note) {
 }
 
     // 由 build.py 注入，与脚本头 @version 保持一致。
-    const SCRIPT_VERSION = '1.7.19';
+    const SCRIPT_VERSION = '1.7.20';
     // ===== 图片规则 / SKU 配置：统一给界面与执行前校验使用 =====
     function listingSkus(productModel) {
         const skcs = productModel && productModel.model && productModel.model.productSkcReqs;
@@ -1009,27 +1009,11 @@ function buildConfirmed(row, note) {
         };
         const mSave = mkMode('save', '只存草稿', '不会发布出去。传完去草稿箱检查', false);
         const mSubmit = mkMode('submit', '正式上架', '会真的发布出去，不能撤销', true);
-        mSave.radio.checked = true;
+        const actionModeKey = lsKey(mallId, 'listing:actionMode');
+        const rememberedMode = readJSON(actionModeKey, 'save');
+        mSubmit.radio.checked = rememberedMode === 'submit';
+        mSave.radio.checked = !mSubmit.radio.checked;
         step4.appendChild(modeWrap);
-        const agreement = el('details', 'margin:8px 0;font-size:12px;');
-        agreement.className = 'wz-publish-settings';
-        agreement.appendChild(el('summary', 'cursor:pointer;color:' + C.sub + ';', '上架设置'));
-        const consentKey = lsKey(mallId, 'listing:complianceEnabled');
-        const consentLabel = el('label', 'cursor:pointer;');
-        const consent = el('input');
-        consent.type = 'checkbox';
-        consent.className = 'wz-compliance-consent';
-        consent.checked = readJSON(consentKey, true) !== false;
-        consent.addEventListener('change', () => { writeJSON(consentKey, consent.checked); });
-        consentLabel.append(consent, ' 正式上架时提交');
-        const terms = el('a', 'color:' + C.blue, '《商品合规声明》');
-        terms.href = listingComplianceStatement.protocolUrl;
-        terms.target = '_blank';
-        terms.rel = 'noopener noreferrer';
-        agreement.append(consentLabel, terms);
-        step4.appendChild(agreement);
-
-
         const btnGo = el('button', 'width:100%;border:none;color:#fff;border-radius:10px;padding:11px;cursor:pointer;font-size:15px;font-weight:600;', '开始存草稿');
         step4.appendChild(btnGo);
         step4.classList.add('wz-action');
@@ -1046,8 +1030,12 @@ function buildConfirmed(row, note) {
                 m.lab.style.background = m.radio.checked ? '#f0f7ff' : '#fff';
             });
         };
-        mSave.radio.addEventListener('change', syncGo);
-        mSubmit.radio.addEventListener('change', syncGo);
+        const rememberMode = () => {
+            writeJSON(actionModeKey, mSubmit.radio.checked ? 'submit' : 'save');
+            syncGo();
+        };
+        mSave.radio.addEventListener('change', rememberMode);
+        mSubmit.radio.addEventListener('change', rememberMode);
         syncGo();
 
         // ---------- 统计区 ----------
@@ -1167,7 +1155,7 @@ function buildConfirmed(row, note) {
 
         // ---------- 行为 ----------
         // 记住上次选的模式，重跑失败项时沿用
-        rundata._lastAction = 'save';
+        rundata._lastAction = mSubmit.radio.checked ? 'submit' : 'save';
         const currentAction = () => (mSubmit.radio.checked ? 'submit' : 'save');
         const actionName = (a) => (a === 'submit' ? '上架' : '存草稿');
 
@@ -1175,13 +1163,7 @@ function buildConfirmed(row, note) {
             if (rundata.validateListingSettings().length) return;
             const options = {onlyRetry};
             if (action === 'submit') {
-                if (!mSubmit.radio.checked) { mSubmit.radio.checked = true; syncGo(); }
-                if (!consent.checked) {
-                    agreement.open = true;
-                    stage.textContent = '请在上架设置中开启「提交商品合规声明」再上架';
-                    consent.focus();
-                    return;
-                }
+                if (!mSubmit.radio.checked) { mSubmit.radio.checked = true; rememberMode(); }
                 if (!confirm(onlyRetry ? '确认正式上架本批失败项吗？' : '确认正式上架本批商品吗？')) return;
                 options.statement = listingComplianceStatement;
             }
@@ -1247,7 +1229,6 @@ function buildConfirmed(row, note) {
                 btnGo.style.opacity = on ? '.5' : '1';
                 mSave.radio.disabled = on;
                 mSubmit.radio.disabled = on;
-                consent.disabled = on;
                 rundata.setListingSettingsEnabled(!on);
                 [rundata.selectedModel, rundata.inputExcelPath, rundata.inputImagePath, rundata.selectMode, rundata.chkManaged].forEach(c => { c.disabled = on; });
                 btnStop.style.display = on ? 'block' : 'none';
@@ -2473,7 +2454,7 @@ async function captureTemplate(productId, name) {
 
         if (rundata.isUploading) return;
         if (action === 'submit' && opts.statement !== listingComplianceStatement) {
-            fail('请在批量上架面板选择正式上架，阅读并勾选《商品合规声明》');
+            fail('请从批量上架面板确认正式上架');
             return;
         }
         if (rundata.validateListingSettings && rundata.validateListingSettings().length) return;
