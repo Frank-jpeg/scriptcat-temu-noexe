@@ -25,7 +25,7 @@ TEMU ScriptCat 自改版脚本，去掉本地下载器依赖，并支持 GitHub 
 - TEMU实拍图直传-自改版批量版: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu%E5%AE%9E%E6%8B%8D%E5%9B%BE%E7%9B%B4%E4%BC%A0%E8%87%AA%E6%94%B9%E7%89%88%E6%89%B9%E9%87%8F%E7%89%88.user.js
   - 说明文档：[TEMU实拍图直传-自改版批量版-说明.md](TEMU%E5%AE%9E%E6%8B%8D%E5%9B%BE%E7%9B%B4%E4%BC%A0-%E8%87%AA%E6%94%B9%E7%89%88%E6%89%B9%E9%87%8F%E7%89%88-%E8%AF%B4%E6%98%8E.md)（与「合规中心-实拍图-自改版」的区别、接口协议、未验证项）
 - 商品上架全托版自改版: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
-  - 说明文档：[商品上架全托版自改版-说明.md](%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88-%E8%AF%B4%E6%98%8E.md)（模板与配图、草稿核验、重复跳过和 CSV 时间怎么看）；[构建与维护](docs/listing-maintenance.md)。同批最多 2 款 × 每款 6 图，商品写请求逐款执行。
+  - 说明文档：[商品上架全托版自改版-说明.md](%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88-%E8%AF%B4%E6%98%8E.md)（模板与配图、草稿核验、重复跳过和 CSV 时间怎么看）；[构建与维护](docs/listing-maintenance.md)。当前 v1.7.19：同批最多 2 款 × 每款 6 图，商品写请求逐款执行；「上架设置」默认收起，商品合规声明默认开启，正式上架与失败重跑仍须确认。
 
 以后修改脚本时提高 `@version` 并推送到 GitHub，ScriptCat 的“检查更新”即可更新。
 
@@ -50,7 +50,7 @@ node --test tests/batch-reject.test.cjs tests/auto-reject.test.cjs tests/categor
 
 发布新版时：
 
-1. 修改对应 `.user.js`。
+1. 修改对应脚本源码。商品上架脚本必须在仓库外 `yang-base` 改源码再构建，不能直接改打包产物，步骤见[构建交接](docs/listing-maintenance.md)。
 2. 提高脚本头部的 `@version`，另存带版本号副本到 `versions/`；稳定安装入口保持不变。
 3. 如果脚本内还有 `NOEXE_UI_VERSION`、`SCRIPT_VERSION` 或 `VERSION`，同步改成同一版号。
 4. 确认 `@updateURL` 和 `@downloadURL` 指向 `Frank-jpeg/scriptcat-temu-noexe`。

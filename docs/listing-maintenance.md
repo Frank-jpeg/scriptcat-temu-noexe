@@ -1,35 +1,77 @@
 # 全托上架脚本：构建与交接
 
-发行仓库保存安装产物、版本副本和回归测试。**实际源码在 Windows 维护机**：`G:\workbuddy工作目录\2026-12-04-15-50-31\temu\yang-base`。只有发行仓库时不能按这条链重建，先取得此源码目录。使用和排障见[操作说明](../商品上架全托版自改版-说明.md)。
+当前发行版 **v1.7.19**，稳定入口为根目录 `商品上架全托版自改版.user.js`，对应副本在 `versions/商品上架全托版自改版.1.7.19.user.js`。操作步骤见[使用说明](../商品上架全托版自改版-说明.md)。
 
-| 要修改的行为 | 源码位置 |
+## 维护入口
+
+发行仓库只保存安装产物、版本副本和回归测试。实际源码在 Windows 维护机：`G:\workbuddy工作目录6-12-04-15-50-31	emu\yang-base`。缺少该目录时不能按本链重建；不要直接编辑打包文件、上层旧原型或 `upstream/` 原版。源码目录不随发行仓库推送，修改前按项目要求备份到 `D:\临时备份`。
+
+| 修改内容 | 源码位置 |
 |---|---|
-| 商品查询转提交、模板字段、草稿回读比较 | `template-model.js`；模板采集入口由 `build.py` 注入，编辑页按钮在 `template-ui.js` |
-| 查重、双款调度、图片回执与核验、提交队列 | `main-run.js`：`runListingProducts`、`collectListingImages`、`verifyListingImages` |
-| 文件匹配、JPEG/MD5、素材上传 | 查 `build.py` 的 `resolveImageFile` / `computeFileInfo` 与 `local-adapter.js` 的 `storeImage`。改变算法要测试最终产物，不仅测试源码副本。 |
-| 进度、模板设置、结果导出 | `wizard-ui.js`；CSV 内容、批次标识和账本状态在 `resume-ledger.js` |
+| 模板采集、查询转提交、条码与尺码表、草稿回读 | `template-model.js`；采集入口在 `build.py`，编辑页按钮在 `template-ui.js` |
+| 查重、双款调度、图片核验、草稿与正式提交 | `main-run.js` |
+| 图片匹配、JPEG/MD5 与上传 | `build.py` 的 `resolveImageFile` / `computeFileInfo`；`local-adapter.js` 的 `storeImage` |
+| 浮层、图序价格、合规声明设置、进度 | `wizard-ui.js` |
+| 续跑账本、本次结果、CSV 与时间 | `resume-ledger.js` |
 
-**数据流。** `product/query` 返回的是查询模型：例如 `productPropertyList`、`productSkcList[].productSkuList[]`。`buildTemplateModel` 显式转换属性、规格和仓储包装字段，保留零值、接口单位与逐 SKU 对应关系。`buildListingSubmitModel` 复制模板后覆盖新款数据。模板格式 `2` 才允许启动；不能靠给老模板加标记来恢复它原先删掉的字段。
+## 模板与提交字段
 
-**执行与故障边界。** 每批固定两个工作位，每款最多六个图片任务。图片回执含序号、MD5 和 URL；在款内序列化写账本。查重后准备提交体，先核图，再进入同一串行队列建或复用草稿。写请求前记录意图。`draft/add` 或最终提交回执不明进入 `uncertain`；草稿保存成功但 `draft/query` 不一致也进入 `uncertain`，不可自动重发或删除草稿。正式发布用 `product/add`，不将草稿回读当作发布成功证明。店铺 Web Lock 不覆盖其他配置或设备。
+原版依赖本地下载器与公共库。自改版直接读取 `product/query`，用 `buildTemplateModel` 将查询字段转成提交字段，再用 `buildListingSubmitModel` 复制成每款独立的提交体。二者不是同一数据模型，不能把查询 `result` 原样提交，也不能把改版描述成仅修改原版界面。
 
-**本次结果与历史记录。** `main-run.js` 的 `runRows` 只记录本轮按货号的决定。`resume-ledger.js` 的 `listingResultsCsv` 将它与持久记录并列导出：同批同操作重复时，本次为「跳过」，原 `done`、草稿号及成功时间不变。待核对和排除名单不计为重复。`draftSavedAt`、`publishedAt` 分别记录脚本确认保存／上架提交成功的时间；旧记录只在操作、成功状态和固定成功原因都吻合时取 `updatedAt`。不要用人工标记、跳过或导出时间补成功时间。
+- 商品属性：`productPropertyList` → `productPropertyReqs`；规格属性：`productSpecPropertyVOS` → `productSpecPropertyReqs`。
+- 主销售规格：`productSkcSpecList` → `mainProductSkuSpecReqs`；每个 SKU：`productSkuSpecList` → `productSkuSpecReqs`。保留零值、规格 ID 与每行对应关系。
+- 仓储、产地、包装、成分等保留模板值和接口单位。新款的标题、货号、商品图片与提交价格按本批输入替换；原商品身份和原商品图片不套入新品。
+- 每个 SKU 保留模板条码的值、类型、顺序和前导零。旧模板缺失条码字段时，每批只读一次 `sourceProductId` 原商品，用 `parentSpecId + specId` 唯一匹配后补入本批副本，不改已存模板。明确的空条码列表保持为空；无法唯一匹配或缺原商品 ID 时停止并提示重存模板。
+- `sizeTemplateIds` 与 `showSizeTemplateIds` 保留现有列表；缺失或 `null` 转为 `[]`，非数组拒绝。格式正确不证明平台一定允许该类目没有尺码表。
+- `templateFormat: 2` 才可运行。早期格式不完整应重存原商品模板，不能靠加版本标记恢复丢失数据。
 
-**SKU 条码。** 采集时逐 SKU 保存原商品的条码列表，提交草稿和上架时沿用该值。旧模板缺失字段时，每批只读一次原商品，按规格 ID 匹配后补入本批副本；空列表是明确值。规格无法唯一匹配时停止。
+## 合规声明与界面
 
-**接口要点。** `skc/pageQuery` 通过 XHR 用 `skuExtCodes` 查货号，避免页面 fetch 被扩展改写。查询失败或返回列表不完整时停止该款，保留原草稿号；新素材经 `material/create` 查重，未命中则 **POST** `general_auth/get_signature`，再用 FormData **POST** `/api/galerie/v3/store_image`。上传结果取 JSON 顶层 `url`，而非 `body.url`。商品图以本款有效回执为准，模板外包装图单独比对。正式与草稿使用同一组装逻辑，最终写入分别走 `/visage-agent-seller/product/add` 与 `/visage-agent-seller/product/draft/save`。
+面板每次打开页面默认收起；展开是宽浮层，总进度位于顶部，收起不停止任务。「上架设置」默认折叠，其中「正式上架时提交《商品合规声明》」默认开启，独立店铺键为 `yangLocal:<mallId>:listing:complianceEnabled`。用户关闭后刷新仍保持关闭，不能强制重新勾上。
 
-## 构建、验证、发行
+正式上架与失败重跑沿用该开关，均保留上架二次确认。开关关闭时展开设置并在平台请求前阻止开始。换表格、模板、模式和结束任务不清除开关；运行中禁用开关。协议版本为 `V1.0`，地址为 `https://bdl.cdnfe.com/upload_bdl/seller-protocol/00f56a69-7bee-4768-8cef-e1682ffd58e3.html`。正式提交发送 `productComplianceStatementReq`，存草稿移除该字段，不沿用模板里的旧声明。
 
-1. 在 `yang-base/build.py` 提升 `SCRIPT_VERSION`，修改对应模块。保留杨总上游原版与旧版快照。
-2. 在 `yang-base` 依次执行 `python -X utf8 build.py` 和 `python -X utf8 bundle.py`。将生成的 `商品列表-上架商品-多并发-纯浏览器.user.js` 复制到仓库根 `商品上架全托版自改版.user.js` 和 `versions/商品上架全托版自改版.<版本>.user.js`。
-3. 在源码目录执行 `node modecheck.cjs`、`node ledger.test.cjs`、`node resume-smoke.cjs`。冒烟使用隔离 Chromium 和模拟接口，不使用登录店铺试发。
-4. 在发行仓库执行 `node --test tests/listing-concurrency.test.cjs tests/listing-specs.test.cjs tests/listing-upload.test.cjs` 及 [AGENTS.md](../AGENTS.md) 的仓库检查。比较稳定入口和对应版本副本的 SHA-256，核对脚本头、面板版本、更新地址后提交推送。
+图序直接填数字，支持空格或逗号。每 SKU 单独设置图片与价格；「管理模板 → 编辑规则」可保存或取消修改。
 
-## 验证证据与上游差异
+## 执行、续跑与结果
 
-- v1.7.5 的草稿能保存，但实店回读发现商品属性为空；`success` 不证明字段完整。v1.7.6 重存模板复测后，用户在真实草稿箱确认成功，未逐类目验证。
-- v1.7.13 的隔离浏览器冒烟通过 49 项，覆盖默认收起、模板独立保存／取消、旧图序转换和数字图序提交，含同批重复存草稿零平台请求、导出逐行跳过与成功时间，覆盖双栏浮层、窄屏、固定总进度与无损收起；两款各 6 图时，模拟素材请求峰值 12、建草稿／保存／正式上架写请求峰值 1。不是实店测速；没有用真实发布来做回归。
-- 杨总原版 `LIMIT_COUNT=2` 是两个任务包，包内逐款。佳同 3.9.3 所检查的插件路径，调度函数本地测得 2 款 × 6 图；客户端历史日志测到的是本地读图峰值 6，不能推出发往 TEMU 的并发或吞吐量。两者都不是本脚本的运行依赖。
+每批两个工作位，每款最多六个图片任务。图回执按本款序号、MD5、URL 归位，款内串行写账本。先查重、准备并核图，再进入共用串行队列创建或复用草稿及最终写入。
 
-- v1.7.19 的全托《商品合规声明》V1.0 在默认收起的「上架设置」里默认开启，使用独立店铺键 `yangLocal:<mallId>:listing:complianceEnabled` 保存；开启时正式上架和失败重跑携带协议并要求上架二次确认，关闭时在平台请求前阻止开始并展开设置。换模板、文件、模式及结束运行不清除设置，运行中禁用开关；草稿不提交声明。隔离浏览器覆盖默认开启／收起、取消、重跑、关闭阻止提交、店铺设置保存与运行锁定。另用相同的单 SKU 靠垫提交模板和六张方图运行杨总原版及新版的逐款组装代码，统一草稿号、图序和价格后，结构化比较仅新版多出本款英文标题 `productI18nReqs`。此对照从同一提交模板开始，不验证下载器内部对原始查询数据的转换。
+`skc/pageQuery` 通过 XHR 和 `skuExtCodes` 查询，避免页面 fetch 被扩展改写。接口失败或返回不完整时停止该款，不把异常当作没有重复商品。新素材先用 `material/create` 查重，未命中依次 POST `general_auth/get_signature` 与 FormData `/api/galerie/v3/store_image`；图片 URL 取返回 JSON 顶层 `url`。
+
+- 写请求前先记意图。`draft/add` 或最终提交回执不明进入 `uncertain`，不能自动重发或删除草稿。
+- 草稿保存走 `product/draft/save`，之后 `draft/query` 回读关键字段；不一致或查询失败为待核对。
+- 正式上架走 `product/add`，不以草稿回读或进度 100% 证明上架成功。
+- 同表同操作完成后再跑为重复跳过；存草稿与正式上架是不同操作，可复用原草稿。失败续跑应使用原表和原文件夹，保留文件名、货号及文件属性，不靠换货号绕过查重。
+- Web Lock 只协调同一浏览器配置下同店任务，不覆盖其他设备、配置或插件。
+
+`runRows` 记录本轮决定，持久记录保留历史完成状态。面板和 CSV 先显示本次成功、失败或跳过，累计成功单列；不为显示跳过覆盖旧成功。CSV 的 `draftSavedAt`、`publishedAt` 是脚本确认对应成功的时间，缺失不猜填。人工标记、导出时间和跳过时间不能冒充成功时间。
+
+## 常见错误定位
+
+| 提示 | 检查与下一步 |
+|---|---|
+| `pageItems` 或查货号失败 | 核对实际版本与本次结果；v1.7.15 起查重走 XHR。不完整查询停止当前款，保留原草稿。 |
+| `Product SKU barcode cannot be empty` | 核对原商品对应 SKU 条码及已存模板字段；v1.7.16 起继承条码并补读旧模板缺失值。 |
+| `Size Chart ID List cannot be empty` | v1.7.17 起发送数组格式；若仍报错，在原商品检查平台要求的尺码表并重存模板。 |
+| 合规声明未签署 | v1.7.18 起正式提交携带声明；v1.7.19 默认开启并藏在上架设置。核对面板版本、开关和本次回执。 |
+| 待核对 | 先按货号查草稿箱或商品列表，确认结果后再人工标记；不自动重发。 |
+
+不能仅凭用户粘贴的一条错误或单笔历史时间判定其来源。核对同一店铺、商品、本次记录和当前界面；不同阶段的旧错误不能当作本次提交回执。
+
+## 构建与发行
+
+1. 在 `yang-base/build.py` 提升 `SCRIPT_VERSION`，修改对应模块。
+2. 依次运行 `python -X utf8 build.py`、`python -X utf8 bundle.py`。
+3. 将生成的 `商品列表-上架商品-多并发-纯浏览器.user.js` 复制到稳定入口及对应版本副本；旧副本不改。
+4. 源码目录运行 `node modecheck.cjs`、`node ledger.test.cjs`、`node resume-smoke.cjs`；后者用隔离 Chromium 和模拟接口。
+5. 发行仓库运行 `node --test tests/listing-concurrency.test.cjs tests/listing-specs.test.cjs tests/listing-upload.test.cjs` 及 [AGENTS.md](../AGENTS.md) 要求的检查。比较稳定入口和新版副本 SHA-256，核对头部、面板版本和更新地址，再提交推送。
+
+禁止用真实正式发布来验证改动；文档修改不需要重发脚本或提高版本。
+
+## 验证范围
+
+- v1.7.19 已通过发行仓库 81 项测试、隔离浏览器 49 项、账本 28 项，以及模式、语法和产物哈希检查。模拟覆盖声明默认开启／收起、取消、重跑、关闭拦截、按店保存与运行锁定，两款各六图的素材请求峰值 12，商品写请求峰值 1。
+- 2026-12-09 用户反馈单款实店正式上传成功，并提供新商品编辑链接（`productId=58664654599`）。用户随后自行核对，取消了助手的两商品比较；助手没有完成逐字段在线比较，不能据此宣布所有字段一致、审核通过或前台在售。v1.7.19 的设置改动只做过模拟验证。
+- 同一单 SKU 靠垫提交模板、六张方图、相同草稿号和价格下，执行杨总原版与改版逐款组装代码，结构化比较仅新版多出本款英文标题 `productI18nReqs`。该比较从同一提交模板开始，不覆盖下载器内部转换、所有类目或实店完整请求。
+- 杨总原版 `LIMIT_COUNT=2` 是两个任务包，包内逐款。佳同 3.9.3 所检查调度路径本地测到两款 × 六图，客户端读图日志不能证明发往 TEMU 的实际并发或吞吐量。两者均非本脚本运行依赖。实店大批量速度、限流和全类目字段兼容未验证。
