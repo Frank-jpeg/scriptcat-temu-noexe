@@ -1,12 +1,12 @@
 // ==UserScript==
-// @name         商品上架全托版自改版 v1.7.20
+// @name         商品上架全托版自改版 v1.7.21
 // @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
 // @description  上架商品（全托管）；断点续传、可续跑失败项；表格/图片/模板在浏览器内处理，不依赖杨总下载器
 // @author       TonyTonyYang（改造：去除下载器依赖 + 续传）
 // @match        https://agentseller.temu.com/goods/list*
 // @match        https://agentseller.temu.com/goods/edit*
 // @grant        none
-// @version      1.7.20
+// @version      1.7.21
 // @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // ==/UserScript==
@@ -184,6 +184,32 @@ function retryableRows(rows, action) {
 }
 
 // 批次指纹：同一个表格 + 同一个文件夹 → 同一批
+function loadListingUploadLog(mallId) {
+    const records = readJSON(lsKey(mallId, 'listing:uploadLog'), []);
+    return Array.isArray(records) ? records.filter(item => item && typeof item.id === 'string').slice(0, 30) : [];
+}
+
+function saveListingUploadLog(mallId, record) {
+    const records = loadListingUploadLog(mallId);
+    const index = records.findIndex(item => item.id === record.id);
+    if (index >= 0) records[index] = record;
+    else records.unshift(record);
+    writeJSON(lsKey(mallId, 'listing:uploadLog'), records.slice(0, 30));
+    return records.slice(0, 30);
+}
+
+function listingUploadLogText(records) {
+    const time = value => Number.isFinite(value) ? new Date(value + 8*3600000).toISOString().slice(0,19).replace('T',' ') : '未记录';
+    return records.map(item => [
+        '开始：' + time(item.startedAt) + '　' + (item.action === 'submit' ? '正式上架' : '只存草稿'),
+        '结束：' + (item.finishedAt ? time(item.finishedAt) : '运行中'),
+        '表格：' + item.excelName,
+        '图片文件夹：' + (item.folderName || '未记录'),
+        '结果：' + (item.result || '运行中'),
+        item.note ? '说明：' + item.note : ''
+    ].filter(Boolean).join('\n')).join('\n\n');
+}
+
 function listingResultsCsv(rows, run) {
     const fmt = t => Number.isFinite(t) && t>0 ? new Date(t+8*3600000).toISOString().slice(0,19).replace('T',' ') : '';
     const mode = a => a==='submit'?'正式上架':a==='save'?'只存草稿':'';
@@ -358,7 +384,7 @@ function buildConfirmed(row, note) {
 }
 
     // 由 build.py 注入，与脚本头 @version 保持一致。
-    const SCRIPT_VERSION = '1.7.20';
+    const SCRIPT_VERSION = '1.7.21';
     // ===== 图片规则 / SKU 配置：统一给界面与执行前校验使用 =====
     function listingSkus(productModel) {
         const skcs = productModel && productModel.model && productModel.model.productSkcReqs;
@@ -1131,6 +1157,29 @@ function buildConfirmed(row, note) {
             logWrap.style.display = 'block';
         };
 
+        const uploadHistory = el('details', 'margin-top:10px;font-size:12px;');
+        uploadHistory.className = 'wz-upload-history';
+        const historyTitle = el('summary', 'cursor:pointer;color:' + C.sub + ';', '上传记录');
+        const historyText = el('pre', 'white-space:pre-wrap;word-break:break-all;max-height:180px;overflow:auto;font-family:inherit;font-size:12px;line-height:1.7;');
+        historyText.className = 'wz-upload-history-text';
+        const renderHistory = (records, error) => {
+            historyTitle.textContent = '上传记录（' + records.length + '）';
+            historyText.textContent = (error ? error + '\n' : '') + (listingUploadLogText(records) || '还没有上传记录');
+        };
+        renderHistory(loadListingUploadLog(mallId));
+        const downloadHistory = el('button', 'cursor:pointer;', '下载文字记录');
+        downloadHistory.type = 'button';
+        downloadHistory.addEventListener('click', () => {
+            const text = listingUploadLogText(loadListingUploadLog(mallId));
+            if (!text) return;
+            const url = URL.createObjectURL(new Blob(['\uFEFF' + text], {type:'text/plain;charset=utf-8'}));
+            const link = document.createElement('a');
+            link.href = url; link.download = 'TEMU上传记录.txt';
+            document.body.appendChild(link);link.click();link.remove();
+            setTimeout(() => URL.revokeObjectURL(url),2000);
+        });
+        uploadHistory.append(historyTitle, historyText, downloadHistory); stat.appendChild(uploadHistory);
+
         const runRow = el('div', 'display:flex;gap:8px;margin-top:10px;');
         const btnRetry = el('button', 'flex:1;border:1px solid ' + C.blue + ';background:#fff;color:' + C.blue + ';border-radius:10px;padding:8px;cursor:pointer;font-size:13px;display:none;', '只重跑失败项');
         const btnStop = el('button', 'flex:1;border:1px solid ' + C.line + ';background:#fff;color:' + C.text + ';border-radius:10px;padding:8px;cursor:pointer;font-size:13px;display:none;', '停止');
@@ -1184,6 +1233,7 @@ function buildConfirmed(row, note) {
         const seenState = {};
 
         rundata.ui = {
+            setUploadHistory(records, error) { renderHistory(records, error); },
             setRunRows(rows) { runRows=rows; },
             setRunResult(t) { runResult.textContent=t; runResult.style.display=t?'block':'none'; },
             setStage(t) { stage.textContent = t || ''; },
@@ -2449,8 +2499,9 @@ async function captureTemplate(productId, name) {
         opts = opts || {};
         const action = actionName === "上架" ? "submit" : "save";
         const ui = rundata.ui || {};
-        const say = (t) => { if (ui.setStage) ui.setStage(t); else if (rundata.infoDiv) rundata.infoDiv.textContent = t; };
-        const fail = (t) => { if (rundata.infoDiv) rundata.infoDiv.textContent = t; if (ui.setStage) ui.setStage(t); };
+        let uploadLog = null, uploadRunRows = null, uploadNote = '', uploadLogFinished = false;
+        const say = (t) => { if (t) uploadNote = t; if (ui.setStage) ui.setStage(t); else if (rundata.infoDiv) rundata.infoDiv.textContent = t; };
+        const fail = (t) => { uploadNote = t || ''; if (rundata.infoDiv) rundata.infoDiv.textContent = t; if (ui.setStage) ui.setStage(t); };
 
         if (rundata.isUploading) return;
         if (action === 'submit' && opts.statement !== listingComplianceStatement) {
@@ -2462,7 +2513,29 @@ async function captureTemplate(productId, name) {
         rundata.stopRequested = false;
         if (ui.setRunning) ui.setRunning(true);
 
+        const persistUploadLog = () => {
+            if (!uploadLog) return;
+            try { ui.setUploadHistory?.(saveListingUploadLog(mallId, uploadLog)); }
+            catch (error) { ui.setUploadHistory?.(loadListingUploadLog(mallId), '本次上传记录未保存：' + error.message); }
+        };
+        const selectedSheet = rundata.inputExcelPath?.files?.[0];
+        const selectedImage = rundata.inputImagePath?.files?.[0];
+        if (selectedSheet && selectedImage) {
+            const path = String(selectedImage.webkitRelativePath || '').split('/');
+            uploadLog = {id:Date.now().toString(36) + '-' + Math.random().toString(36).slice(2), action,
+                startedAt:Date.now(), excelName:selectedSheet.name, folderName:path.length > 1 ? path[0] : '', result:'运行中'};
+            persistUploadLog();
+        }
         const finish = async () => {
+            if (uploadLog && !uploadLogFinished) {
+                uploadLogFinished = true;
+                const values = uploadRunRows ? [...uploadRunRows.values()] : [];
+                const count = status => values.filter(row => row.status === status).length;
+                const unfinished = values.filter(row => !['成功','失败','跳过','待核对'].includes(row.status)).length;
+                uploadLog = {...uploadLog, finishedAt:Date.now(), note:uploadNote,
+                    result:values.length ? '成功 ' + count('成功') + ' 款；失败 ' + count('失败') + ' 款；跳过 ' + count('跳过') + ' 款；待核对 ' + count('待核对') + ' 款；未完成 ' + unfinished + ' 款' : '未开始处理商品'};
+                persistUploadLog();
+            }
             rundata.isUploading = false;
             if (ui.setRunning) ui.setRunning(false);
         };
@@ -2629,6 +2702,7 @@ async function captureTemplate(productId, name) {
             // 仅用于本次展示，不把历史完成改写成 skipped，也不改变续跑判定。
             const queued = new Set(todo.map(r => r.huohao));
             const runRows = new Map();
+            uploadRunRows = runRows;
             const record = (r,status,reason,at=Date.now()) => runRows.set(r.huohao,{action,status,reason,at});
             for (const r of rows) {
                 if (queued.has(r.huohao)) record(r,'未处理','尚未开始',null);
