@@ -1,12 +1,12 @@
 // ==UserScript==
-// @name         商品上架全托版自改版 v1.7.18
+// @name         商品上架全托版自改版 v1.7.19
 // @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
 // @description  上架商品（全托管）；断点续传、可续跑失败项；表格/图片/模板在浏览器内处理，不依赖杨总下载器
 // @author       TonyTonyYang（改造：去除下载器依赖 + 续传）
 // @match        https://agentseller.temu.com/goods/list*
 // @match        https://agentseller.temu.com/goods/edit*
 // @grant        none
-// @version      1.7.18
+// @version      1.7.19
 // @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // ==/UserScript==
@@ -358,7 +358,7 @@ function buildConfirmed(row, note) {
 }
 
     // 由 build.py 注入，与脚本头 @version 保持一致。
-    const SCRIPT_VERSION = '1.7.18';
+    const SCRIPT_VERSION = '1.7.19';
     // ===== 图片规则 / SKU 配置：统一给界面与执行前校验使用 =====
     function listingSkus(productModel) {
         const skcs = productModel && productModel.model && productModel.model.productSkcReqs;
@@ -1011,21 +1011,24 @@ function buildConfirmed(row, note) {
         const mSubmit = mkMode('submit', '正式上架', '会真的发布出去，不能撤销', true);
         mSave.radio.checked = true;
         step4.appendChild(modeWrap);
-        const agreement = el('div', 'margin:8px 0;');
+        const agreement = el('details', 'margin:8px 0;font-size:12px;');
+        agreement.className = 'wz-publish-settings';
+        agreement.appendChild(el('summary', 'cursor:pointer;color:' + C.sub + ';', '上架设置'));
+        const consentKey = lsKey(mallId, 'listing:complianceEnabled');
         const consentLabel = el('label', 'cursor:pointer;');
         const consent = el('input');
         consent.type = 'checkbox';
         consent.className = 'wz-compliance-consent';
-        consentLabel.append(consent, ' 我已阅读并同意本批商品适用的');
+        consent.checked = readJSON(consentKey, true) !== false;
+        consent.addEventListener('change', () => { writeJSON(consentKey, consent.checked); });
+        consentLabel.append(consent, ' 正式上架时提交');
         const terms = el('a', 'color:' + C.blue, '《商品合规声明》');
         terms.href = listingComplianceStatement.protocolUrl;
         terms.target = '_blank';
         terms.rel = 'noopener noreferrer';
         agreement.append(consentLabel, terms);
         step4.appendChild(agreement);
-        for (const input of [rundata.selectedModel, rundata.inputExcelPath, rundata.inputImagePath]) {
-            input.addEventListener('change', () => { consent.checked = false; });
-        }
+
 
         const btnGo = el('button', 'width:100%;border:none;color:#fff;border-radius:10px;padding:11px;cursor:pointer;font-size:15px;font-weight:600;', '开始存草稿');
         step4.appendChild(btnGo);
@@ -1035,8 +1038,7 @@ function buildConfirmed(row, note) {
         // 选中的模式变危险时，按钮跟着变色提醒
         const syncGo = () => {
             const isSubmit = mSubmit.radio.checked;
-            agreement.hidden = !isSubmit;
-            consent.checked = false;
+
             btnGo.textContent = isSubmit ? '确认上架' : '开始存草稿';
             btnGo.style.background = isSubmit ? C.orange : C.blue;
             [mSave, mSubmit].forEach(m => {
@@ -1175,13 +1177,13 @@ function buildConfirmed(row, note) {
             if (action === 'submit') {
                 if (!mSubmit.radio.checked) { mSubmit.radio.checked = true; syncGo(); }
                 if (!consent.checked) {
-                    stage.textContent = '请先阅读并勾选本批商品适用的《商品合规声明》';
+                    agreement.open = true;
+                    stage.textContent = '请在上架设置中开启「提交商品合规声明」再上架';
                     consent.focus();
                     return;
                 }
                 if (!confirm(onlyRetry ? '确认正式上架本批失败项吗？' : '确认正式上架本批商品吗？')) return;
                 options.statement = listingComplianceStatement;
-                consent.checked = false;
             }
             rundata._lastAction = action;
             mainFun(rundata, actionName(action), options);
@@ -1245,6 +1247,7 @@ function buildConfirmed(row, note) {
                 btnGo.style.opacity = on ? '.5' : '1';
                 mSave.radio.disabled = on;
                 mSubmit.radio.disabled = on;
+                consent.disabled = on;
                 rundata.setListingSettingsEnabled(!on);
                 [rundata.selectedModel, rundata.inputExcelPath, rundata.inputImagePath, rundata.selectMode, rundata.chkManaged].forEach(c => { c.disabled = on; });
                 btnStop.style.display = on ? 'block' : 'none';
