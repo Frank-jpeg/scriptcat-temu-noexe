@@ -17,7 +17,7 @@
 
 **SKU 条码。** `buildListingSubmitModel` 按官方编辑页无条码时的格式，为每个 SKU 发送 `productSkuWhExtAttrReq.productSkuBarCodeReqs: []`，同样适用于已存模板。`product/add` 返回条码不能为空时不能仅凭报错区分缺字段和确需真实条码。
 
-**接口要点。** `skc/pageQuery` 用 `skuExtCodes` 查货号；新素材经 `material/create` 查重，未命中则 **POST** `general_auth/get_signature`，再用 FormData **POST** `/api/galerie/v3/store_image`。上传结果取 JSON 顶层 `url`，而非 `body.url`。商品图以本款有效回执为准，模板外包装图单独比对。正式与草稿使用同一组装逻辑，最终写入分别走 `/visage-agent-seller/product/add` 与 `/visage-agent-seller/product/draft/save`。
+**接口要点。** `skc/pageQuery` 通过 XHR 用 `skuExtCodes` 查货号，避免页面 fetch 被扩展改写。查询失败或返回列表不完整时停止该款，保留原草稿号；新素材经 `material/create` 查重，未命中则 **POST** `general_auth/get_signature`，再用 FormData **POST** `/api/galerie/v3/store_image`。上传结果取 JSON 顶层 `url`，而非 `body.url`。商品图以本款有效回执为准，模板外包装图单独比对。正式与草稿使用同一组装逻辑，最终写入分别走 `/visage-agent-seller/product/add` 与 `/visage-agent-seller/product/draft/save`。
 
 ## 构建、验证、发行
 

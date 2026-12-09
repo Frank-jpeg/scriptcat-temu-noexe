@@ -1,12 +1,12 @@
 // ==UserScript==
-// @name         商品上架全托版自改版 v1.7.14
+// @name         商品上架全托版自改版 v1.7.15
 // @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
 // @description  上架商品（全托管）；断点续传、可续跑失败项；表格/图片/模板在浏览器内处理，不依赖杨总下载器
 // @author       TonyTonyYang（改造：去除下载器依赖 + 续传）
 // @match        https://agentseller.temu.com/goods/list*
 // @match        https://agentseller.temu.com/goods/edit*
 // @grant        none
-// @version      1.7.14
+// @version      1.7.15
 // @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // ==/UserScript==
@@ -358,7 +358,7 @@ function buildConfirmed(row, note) {
 }
 
     // 由 build.py 注入，与脚本头 @version 保持一致。
-    const SCRIPT_VERSION = '1.7.14';
+    const SCRIPT_VERSION = '1.7.15';
     // ===== 图片规则 / SKU 配置：统一给界面与执行前校验使用 =====
     function listingSkus(productModel) {
         const skcs = productModel && productModel.model && productModel.model.productSkcReqs;
@@ -1405,6 +1405,26 @@ async function postTemu(url, data, mallIdInput) {
     return res.json();
 }
 
+// 该商品列表接口的页面 fetch 可能被扩展改写；用 XHR 单独做只读查询。
+function queryListingCode(code) {
+    return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', 'https://agentseller.temu.com/visage-agent-seller/product/skc/pageQuery');
+        xhr.setRequestHeader('Content-Type', 'application/json');
+        xhr.setRequestHeader('mallid', mallId);
+        xhr.responseType = 'json';
+        xhr.timeout = 30000;
+        xhr.onload = () => {
+            if (xhr.status < 200 || xhr.status >= 300) reject(new Error('HTTP ' + xhr.status));
+            else resolve(xhr.response);
+        };
+        xhr.onerror = () => reject(new Error('网络连接失败'));
+        xhr.ontimeout = () => reject(new Error('查询超时'));
+        xhr.onabort = () => reject(new Error('查询中断'));
+        xhr.send(JSON.stringify({page: 1, pageSize: 20, skuExtCodes: [code]}));
+    });
+}
+
 // ---- 配置：原 /getConfig /saveConfig ----
 async function getConfig(mallId, theName) {
     const stored = readJSON(lsKey(mallId, 'config:' + theName), null);
@@ -2360,6 +2380,19 @@ async function captureTemplate(productId, name) {
         if(fatal) throw fatal;
     }
 
+    function listingCodeExists(reply) {
+        if (reply?.success !== true) throw new Error(reply?.errorMsg || '平台没有返回查询结果');
+        const {total, pageItems} = reply.result || {};
+        const count = typeof total === 'string' && /^\d+$/.test(total) ? Number(total) : total;
+        if (!Number.isSafeInteger(count) || count < 0 || !Array.isArray(pageItems) ||
+            pageItems.length !== Math.min(count, 20) || pageItems.some(item => !item || typeof item !== 'object' || Array.isArray(item))) {
+            throw new Error('平台返回的商品列表不完整，请稍后重查');
+        }
+        if (pageItems.some(item => item.removeStatus !== 1 && item.removeStatus !== '1')) return true;
+        if (count > pageItems.length) throw new Error('匹配记录超过一页，请到商品列表核对货号');
+        return false;
+    }
+
     async function mainFun(rundata, actionName, opts) {
         opts = opts || {};
         const action = actionName === "上架" ? "submit" : "save";
@@ -2620,13 +2653,18 @@ async function captureTemplate(productId, name) {
                 try {
                     // ---------- 平台查重：店内已有这个货号 ----------
                     step('check');
-                    const pq = await platform("https://agentseller.temu.com/visage-agent-seller/product/skc/pageQuery",
-                        { page: 1, pageSize: 20, skuExtCodes: [huohaoNew] });
-                    if (!pq.result) {
-                        row = buildFailed(row, "查店内是否已有这个货号时接口报错");
+                    let duplicateCode;
+                    try {
+                        const reply = await queryListingCode(huohaoNew);
+                        detectRate(reply?.errorCode);
+                        detectRate(reply?.errorMsg);
+                        duplicateCode = listingCodeExists(reply);
+                    } catch (error) {
+                        detectRate(error.message);
+                        row = buildFailed(row, '查货号失败，本次没有提交。' + friendlyReason(error.message));
                         await terminal(row); await refresh(); return;
                     }
-                    if (pq.result.total > 0 && pq.result.pageItems[0].removeStatus != 1) {
+                    if (duplicateCode) {
                         row = Object.assign({}, row, {
                             state: ROW_STATE.skipped, action,
                             reason: "店内已经有这个货号了，没重复发", updatedAt: Date.now()

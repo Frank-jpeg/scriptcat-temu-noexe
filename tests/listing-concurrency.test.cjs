@@ -69,3 +69,33 @@ test('停止或平台限流后，在途提交收尾，等待队列和余下商�
     if(item===2)release();await pending;
  });assert.deepEqual(claimed,[1,2]);assert.deepEqual(commits,[1]);
 });
+
+// 商品列表的 fetch 在扩展改写后可能抛 pageItems 异常；查重须走 XHR。
+test('查重即使页面 fetch 不可用，也能用当前店铺和货号查询', async () => {
+ const start=src.indexOf('function queryListingCode('), end=src.indexOf('// ---- 配置',start);
+ let request;
+ class Xhr {
+   constructor(){ this.headers={}; request=this; }
+   open(method,url){ this.method=method; this.url=url; }
+   setRequestHeader(k,v){ this.headers[k]=v; }
+   send(body){ this.body=JSON.parse(body); this.status=200; this.response={success:true,result:{total:0,pageItems:[]}}; this.onload(); }
+ }
+ const query=vm.runInNewContext(src.slice(start,end)+';queryListingCode',{
+   XMLHttpRequest:Xhr, mallId:'123', fetch(){ throw Error("Cannot read properties of undefined (reading 'pageItems')"); }
+ });
+ assert.equal((await query('样品A')).success,true);
+ assert.equal(request.method,'POST'); assert.match(request.url,/\/product\/skc\/pageQuery$/);
+ assert.equal(request.headers.mallid,'123'); assert.deepEqual(request.body,{page:1,pageSize:20,skuExtCodes:['样品A']});
+});
+
+test('查重区分空列表、有效商品、已删除商品和不完整的查询回执', () => {
+ const exists=vm.runInNewContext(src.slice(a,b)+';listingCodeExists');
+ const result=(total,pageItems)=>({success:true,result:{total,pageItems}});
+ assert.equal(exists(result(0,[])),false);
+ assert.equal(exists(result(2,[{removeStatus:1},{removeStatus:0}])),true);
+ assert.equal(exists(result('1',[{removeStatus:'1'}])),false);
+ for(const reply of [null,{success:true},result(null,[]),result(0,null),result(1,[]),result(1,[null]),result(21,Array(20).fill({removeStatus:1}))]) {
+   assert.throws(()=>exists(reply));
+ }
+ assert.throws(()=>exists({success:false,errorMsg:'请重新登录'}),/请重新登录/);
+});
