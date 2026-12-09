@@ -25,12 +25,12 @@ test('旧模板提交副本迁移主规格和每个 SKU，原模板保持不变'
  const model=legacyFixture(), before=JSON.stringify(model), skc=ctx.buildListingSubmitModel(model).productSkcReqs[0];
  assert.deepEqual(plain(skc.mainProductSkuSpecReqs),mainSpecs); assert.equal('productSkcSpecList' in skc,false); assert.deepEqual(plain(skc.productSkuReqs[0].productSkuSpecReqs),skuSpecs); assert.deepEqual(plain(skc.productSkuReqs[1].productSkuSpecReqs),secondSkuSpecs); assert.equal('productSkuSpecList' in skc.productSkuReqs[0],false); assert.equal(skc.productSkuReqs[0].supplierPrice,1785); assert.equal(JSON.stringify(model),before);
 });
-test('每个新款 SKU 显式提交空条码列表，兼容缺字段的旧模板，保留原有重量', () => {
+test('提交副本保留旧模板已有条码与重量，缺失字段留给原商品回查', () => {
  const model=legacyFixture(), skus=model.productSkcReqs[0].productSkuReqs;
  skus[1].productSkuWhExtAttrReq={productSkuWeightReq:{value:260000},productSkuBarCodeReqs:[{code:'original-item-only',codeType:1}]};
  const before=structuredClone(model), body=plain(ctx.buildListingSubmitModel(model));
  const attrs=body.productSkcReqs[0].productSkuReqs.map(s=>s.productSkuWhExtAttrReq);
- assert.deepEqual(attrs,[{productSkuBarCodeReqs:[]},{productSkuWeightReq:{value:260000},productSkuBarCodeReqs:[]}]);assert.deepEqual(model,before);
+ assert.deepEqual(attrs,[undefined,skus[1].productSkuWhExtAttrReq]);assert.deepEqual(model,before);
 });
 test('正确的提交字段优先，不被旧查询字段覆盖', () => {
  const model=legacyFixture(); model.productSkcReqs[0].mainProductSkuSpecReqs=structuredClone(mainSpecs); model.productSkcReqs[0].productSkuReqs[0].productSkuSpecReqs=structuredClone(skuSpecs); model.productSkcReqs[0].productSkuReqs[0].productSkuSpecList=[{specId:999,specName:'旧值'}];
@@ -51,11 +51,11 @@ test('模板原始属性、包装和每行 SKU 按平台字段提交，回读缺
  skus.forEach((s,i)=>{s.productSkuWhExtAttr={productSkuVolume:{len:360+i,width:190,height:30,inputLen:36+i,inputUnit:1},productSkuWeight:{value:260000+i},productSkuNetWeight:{value:240000+i},productSkuSensitiveAttr:{isSensitive:0,sensitiveList:[]},productSkuBarCodeList:[{code:'only-original'}]};s.productSkuMultiPack={skuClassification:1,numberOfPieces:i+1,pieceUnitCode:1,numberOfPiecesNew:i+1,pieceNewUnitCode:1};});
  const body=plain(ctx.buildListingSubmitModel(ctx.buildTemplateModel(q).model));
  assert.deepEqual(body.productPropertyReqs,props); assert.deepEqual(body.productWhExtAttrReq.productOrigin,q.productWhExtAttr.productOrigin);assert.deepEqual(body.productOuterPackageReq,q.productWhExtAttr.productOuterPackage);assert.deepEqual(body.productOuterPackageImageReqs,[{imageUrl:'pack.png'}]);
- assert.deepEqual(body.productSpecPropertyReqs,q.productSpecPropertyVOS);assert.doesNotMatch(JSON.stringify(body),/only-original|original\.png|Old name|temporary/);
+ assert.deepEqual(body.productSpecPropertyReqs,q.productSpecPropertyVOS);assert.doesNotMatch(JSON.stringify(body),/original\.png|Old name|temporary/);
  body.productSkcReqs[0].productSkuReqs.forEach((s,i)=>{const w=s.productSkuWhExtAttrReq;assert.deepEqual(w.productSkuVolumeReq,skus[i].productSkuWhExtAttr.productSkuVolume);assert.equal(w.productSkuWeightReq.value,260000+i);assert.equal(w.productSkuNetWeightReq.value,240000+i);assert.equal(w.productSkuSensitiveAttrReq.isSensitive,0);assert.deepEqual(s.productSkuMultiPackReq,skus[i].productSkuMultiPack);s.supplierPrice=skus[i].supplierPrice;});
  const read=structuredClone(q);read.productPropertyList.reverse();read.productSkcList[0].productSkuList.reverse();assert.deepEqual(plain(ctx.listingDraftDifferences(body,read)),[]);
  read.productPropertyList=[];read.productWhExtAttr.productOrigin=null;read.productSkcList[0].productSkuList[0].productSkuWhExtAttr=null;
- assert.deepEqual(plain(ctx.listingDraftDifferences(body,read)),['商品属性','产地','SKU 2 体积、重量或敏感属性']);
+ assert.deepEqual(plain(ctx.listingDraftDifferences(body,read)),['商品属性','产地','SKU 2 条码','SKU 2 体积、重量或敏感属性']);
 });
 
 test('平台即使成功返回，回读轮播换序、详情漏图或 SKU 主图串款仍会提示待核对',()=>{
@@ -64,4 +64,28 @@ test('平台即使成功返回，回读轮播换序、详情漏图或 SKU 主图
  const layer=imgUrl=>({contentList:[{imgUrl}]});body.goodsLayerDecorationReqs=['01','06'].map(layer);draft.goodsLayerDecorationVOList=[layer('01')];
  body.materialImgUrl=draft.materialImgUrl='03';body.productSkcReqs[0].productSkuReqs.forEach((sku,i)=>{const read=draft.productSkcList[0].productSkuList[i];sku.supplierPrice=read.supplierPrice;sku.thumbUrl=['03','06'][i];read.thumbUrl='03';});
  assert.deepEqual(plain(ctx.listingDraftDifferences(body,draft)),['轮播图或顺序','详情图或顺序','SKU 2 主图']);
+});
+
+test('新模板按 SKU 保留条码顺序、类型和前导零，空规格也不串用其他规格的码', async () => {
+ const query = queryFixture(), skus = query.productSkcList[0].productSkuList;
+ const codes = [{code:'00123',codeType:1},{code:'00009',codeType:2}];
+ skus[0].productSkuWhExtAttr = {productSkuBarCodes:codes};
+ const body = ctx.buildListingSubmitModel(ctx.buildTemplateModel(query).model);
+ await ctx.restoreListingBarcodes(body,'123',()=>assert.fail('已保存条码的模板无需回查'));
+ const attrs = body.productSkcReqs[0].productSkuReqs.map(s=>s.productSkuWhExtAttrReq);
+ assert.deepEqual(plain(attrs[0].productSkuBarCodeReqs),codes);
+ assert.deepEqual(plain(attrs[1].productSkuBarCodeReqs),[]);
+});
+test('旧模板仅补缺失条码，按规格匹配乱序原商品；歧义、查询失败时拦截', async () => {
+ const old = legacyFixture(), body = () => ctx.buildListingSubmitModel(old);
+ old.productSkcReqs[0].productSkuReqs[0].productSkuWhExtAttrReq={productSkuBarCodeReqs:[]};
+ const query = queryFixture(), rows = query.productSkcList[0].productSkuList;
+ rows.forEach((s,i)=>{s.productSkuWhExtAttr={productSkuBarCodes:[{code:'00'+i,codeType:1}]};});
+ rows.reverse(); const submit = body(); let calls=0;
+ await ctx.restoreListingBarcodes(submit,'123',async (url,data)=>{calls++;assert.equal(data.productId,123);return {success:true,result:query};});
+ assert.equal(calls,1);
+ assert.deepEqual(plain(submit.productSkcReqs[0].productSkuReqs.map(s=>s.productSkuWhExtAttrReq.productSkuBarCodeReqs)),[[],[{code:'001',codeType:1}]]);
+ rows.push(rows[0]);await assert.rejects(ctx.restoreListingBarcodes(body(),'123',()=>({success:true,result:query})),/无法一一对应/);
+ await assert.rejects(ctx.restoreListingBarcodes(body(),'123',()=>({success:false,errorMsg:'登录过期'})),/登录过期/);
+ assert.equal(old.productSkcReqs[0].productSkuReqs[1].productSkuWhExtAttrReq,undefined);
 });

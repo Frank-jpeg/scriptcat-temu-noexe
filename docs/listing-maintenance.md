@@ -15,7 +15,7 @@
 
 **本次结果与历史记录。** `main-run.js` 的 `runRows` 只记录本轮按货号的决定。`resume-ledger.js` 的 `listingResultsCsv` 将它与持久记录并列导出：同批同操作重复时，本次为「跳过」，原 `done`、草稿号及成功时间不变。待核对和排除名单不计为重复。`draftSavedAt`、`publishedAt` 分别记录脚本确认保存／上架提交成功的时间；旧记录只在操作、成功状态和固定成功原因都吻合时取 `updatedAt`。不要用人工标记、跳过或导出时间补成功时间。
 
-**SKU 条码。** `buildListingSubmitModel` 按官方编辑页无条码时的格式，为每个 SKU 发送 `productSkuWhExtAttrReq.productSkuBarCodeReqs: []`，同样适用于已存模板。`product/add` 返回条码不能为空时不能仅凭报错区分缺字段和确需真实条码。
+**SKU 条码。** 采集时逐 SKU 保存原商品的条码列表，提交草稿和上架时沿用该值。旧模板缺失字段时，每批只读一次原商品，按规格 ID 匹配后补入本批副本；空列表是明确值。规格无法唯一匹配时停止。
 
 **接口要点。** `skc/pageQuery` 通过 XHR 用 `skuExtCodes` 查货号，避免页面 fetch 被扩展改写。查询失败或返回列表不完整时停止该款，保留原草稿号；新素材经 `material/create` 查重，未命中则 **POST** `general_auth/get_signature`，再用 FormData **POST** `/api/galerie/v3/store_image`。上传结果取 JSON 顶层 `url`，而非 `body.url`。商品图以本款有效回执为准，模板外包装图单独比对。正式与草稿使用同一组装逻辑，最终写入分别走 `/visage-agent-seller/product/add` 与 `/visage-agent-seller/product/draft/save`。
 
