@@ -32,6 +32,16 @@ test('提交副本保留旧模板已有条码与重量，缺失字段留给原�
  const attrs=body.productSkcReqs[0].productSkuReqs.map(s=>s.productSkuWhExtAttrReq);
  assert.deepEqual(attrs,[undefined,skus[1].productSkuWhExtAttrReq]);assert.deepEqual(model,before);
 });
+test('尺码表为空或缺失时提交两个空列表，已有的尺码表和展示顺序逐项保留', () => {
+ for (const fields of [{},{sizeTemplateIds:null,showSizeTemplateIds:null},{sizeTemplateIds:[36,12],showSizeTemplateIds:[12]}]) {
+   const model=Object.assign(legacyFixture(),fields), before=structuredClone(model);
+   const body=plain(ctx.buildListingSubmitModel(model));
+   assert.deepEqual(body.sizeTemplateIds,fields.sizeTemplateIds ?? []);
+   assert.deepEqual(body.showSizeTemplateIds,fields.showSizeTemplateIds ?? []);
+   assert.deepEqual(model,before);
+ }
+ assert.throws(()=>ctx.buildListingSubmitModel({...legacyFixture(),sizeTemplateIds:'36'}),/尺码表/);
+});
 test('正确的提交字段优先，不被旧查询字段覆盖', () => {
  const model=legacyFixture(); model.productSkcReqs[0].mainProductSkuSpecReqs=structuredClone(mainSpecs); model.productSkcReqs[0].productSkuReqs[0].productSkuSpecReqs=structuredClone(skuSpecs); model.productSkcReqs[0].productSkuReqs[0].productSkuSpecList=[{specId:999,specName:'旧值'}];
  const body=ctx.buildListingSubmitModel(model); assert.deepEqual(plain(body.productSkcReqs[0].mainProductSkuSpecReqs),mainSpecs); assert.deepEqual(plain(body.productSkcReqs[0].productSkuReqs[0].productSkuSpecReqs),skuSpecs);

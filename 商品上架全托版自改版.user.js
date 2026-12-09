@@ -1,12 +1,12 @@
 // ==UserScript==
-// @name         商品上架全托版自改版 v1.7.16
+// @name         商品上架全托版自改版 v1.7.17
 // @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
 // @description  上架商品（全托管）；断点续传、可续跑失败项；表格/图片/模板在浏览器内处理，不依赖杨总下载器
 // @author       TonyTonyYang（改造：去除下载器依赖 + 续传）
 // @match        https://agentseller.temu.com/goods/list*
 // @match        https://agentseller.temu.com/goods/edit*
 // @grant        none
-// @version      1.7.16
+// @version      1.7.17
 // @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // ==/UserScript==
@@ -358,7 +358,7 @@ function buildConfirmed(row, note) {
 }
 
     // 由 build.py 注入，与脚本头 @version 保持一致。
-    const SCRIPT_VERSION = '1.7.16';
+    const SCRIPT_VERSION = '1.7.17';
     // ===== 图片规则 / SKU 配置：统一给界面与执行前校验使用 =====
     function listingSkus(productModel) {
         const skcs = productModel && productModel.model && productModel.model.productSkcReqs;
@@ -1756,6 +1756,11 @@ function buildTemplateModel(queryResult) {
 // 官方 4332.77c85a54.chunk.js 和上游动态 SKU 脚本均提交 productSkuSpecReqs。
 function buildListingSubmitModel(savedModel) {
     const model = JSON.parse(JSON.stringify(savedModel));
+    // 官方编辑页把未绑定尺码表的两个字段都提交为数组；历史模板可能存的是 null。
+    for (const key of ['sizeTemplateIds', 'showSizeTemplateIds']) {
+        if (model[key] == null) model[key] = [];
+        else if (!Array.isArray(model[key])) throw new Error('模板尺码表格式异常，请打开原商品重新存为模板');
+    }
     const skcs = model && model.productSkcReqs;
     if (!Array.isArray(skcs) || skcs.length !== 1 || !Array.isArray(skcs[0].productSkuReqs) || !skcs[0].productSkuReqs.length)
         throw new Error('模板规格不完整，请重新存一次模板');
@@ -2922,6 +2927,8 @@ async function captureTemplate(productId, name) {
         if (!m) return "不知道哪里出错，点了重试还是这样就把这条发给开发者";
         if (/已超出当日发品限制|已超出今日发品数量限制|创建商品数量超过当日额度|创建商品数量达到上限/.test(m))
             return "今天的发品额度用完了，明天再继续";
+        if (/size chart id list cannot be empty/i.test(m))
+            return '平台要求填写尺码表。请在原商品编辑页检查并绑定适用的尺码表，然后重新保存模板。';
         if (/product sku bar\s*code cannot be empty/i.test(m))
             return '平台提示 SKU 缺少条码。请在商品草稿中按货号查看每个规格的条码要求，再决定是否填写本款条码。';
         if (/缺图/.test(m)) return m;
