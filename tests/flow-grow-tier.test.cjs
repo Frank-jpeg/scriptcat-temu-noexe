@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-const source = fs.readFileSync('temu-longterm-price-threshold.user.js', 'utf8');
+const source = fs.readFileSync('批量报名流量增长.user.js', 'utf8');
 const match = source.match(/function selectEligibleTier\(tiers, floorFen\) \{[\s\S]*?\n  \}/);
 assert.ok(match, '增长档位选择函数存在');
 const selectEligibleTier = vm.runInNewContext(`(${match[0]})`);
