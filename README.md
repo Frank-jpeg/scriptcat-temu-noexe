@@ -15,8 +15,8 @@ TEMU ScriptCat 自改版脚本，去掉本地下载器依赖，并支持 GitHub 
 - 6 自动实拍图: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temulife6-%E8%87%AA%E5%8A%A8%E5%AE%9E%E6%8B%8D%E5%9B%BE.user.js
 - 7 批量自动拒绝核价: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-life-7-reject.user.js
 - 9 按模板自动上传资质（FCM / FCM DoC）: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-life-9-qualification.user.js
-- 批量报名流量增长（流量增长页，接口版，两步式面板 + 类目筛选）: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E6%89%B9%E9%87%8F%E6%8A%A5%E5%90%8D%E6%B5%81%E9%87%8F%E5%A2%9E%E9%95%BF.user.js
-- Temu 商品流量视角-接口版长期提效阈值批处理: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-longterm-price-threshold.user.js
+- Temu 商品流量视角-流量提效与增长合并版（单面板，顶部手动切换）: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-longterm-price-threshold.user.js
+- 旧版批量报名流量增长（已合并到上面的单面板版本，保留旧地址兼容，不再建议新装）: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E6%89%B9%E9%87%8F%E6%8A%A5%E5%90%8D%E6%B5%81%E9%87%8F%E5%A2%9E%E9%95%BF.user.js
 - TEMU商品信息抓取下载: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/TEMU%E5%95%86%E5%93%81%E4%BF%A1%E6%81%AF%E6%8A%93%E5%8F%96%E4%B8%8B%E8%BD%BD.user.js
 - TEMU商品列表导出: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/TEMU%E5%95%86%E5%93%81%E5%88%97%E8%A1%A8%E5%AF%BC%E5%87%BA.user.js
 - TEMU单店巡查脚本: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/TEMU%E5%8D%95%E5%BA%97%E5%B7%A1%E6%9F%A5%E8%84%9A%E6%9C%AC.user.js
@@ -30,11 +30,11 @@ TEMU ScriptCat 自改版脚本，去掉本地下载器依赖，并支持 GitHub 
 
 以后修改脚本时提高 `@version` 并推送到 GitHub，ScriptCat 的“检查更新”即可更新。
 
-长期提效阈值批处理支持全量扫描当前页面接口返回的待处理 SPU，按所有 SKU 的长期目标价及活动目标价（如有）均不低于设定值进行预览筛选；提交全部符合条件的 SPU 前仍会要求确认。
+合并版 0.3.0 只有一个悬浮入口和一个统一面板。面板顶部提供「流量提效」「流量增长」两个按钮，手动切换当前模块；配置和扫描结果分别保留，运行中的模块需要先停止才能切换。
 
-流量增长批量报名 3.5.0 与长期提效阈值批处理 0.2.4 运行在同一商品流量视角页面，平台模块可手动切换。增长脚本提供悬浮入口，点击后展开批量面板。
+流量提效支持全量扫描当前页面接口返回的待处理 SPU，按所有 SKU 的长期目标价及活动目标价（如有）均不低于设定值进行预览筛选；提交全部符合条件的 SPU 前仍会要求确认。
 
-流量增长批量报名按一个最低价设置逐 SKU 选择调整后日常价最高且活动价也不低于最低价的档位；无符合档位时跳过。仍保留最多报名数设置、类目筛选和提交前确认。
+流量增长按一个最低价设置逐 SKU 选择调整后日常价最高且活动价也不低于最低价的档位；无符合档位时跳过。仍保留最多报名数设置、类目筛选、提交后回查和提交前确认。已安装旧增长脚本的用户应停用旧脚本，避免两个入口同时加载。
 
 `商品主图视频批量更新` v1.5.1 运行在 TEMU 图片/视频更新任务页。先在网页选择“全部”和所需商品分类，点击网页“查询”；脚本沿用该次查询的分类、状态、货号、语言等条件及每页条数，不再无条件扫描全店。上传一次视频后，每页检查完成立即提交该页缺视频的商品，再读取下一页。默认实际更新，“仅预览，不提交”为可选项、默认关闭；“同时补详情视频”默认关闭，开启后也只补详情空项。已有视频即使质量不佳也不会替换。
 
