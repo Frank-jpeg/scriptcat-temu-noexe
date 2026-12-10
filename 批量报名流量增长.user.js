@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         批量报名流量增长
 // @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
-// @version      3.5.0
-// @description  TEMU 卖家中心「流量增长」批量报名：按最低价从高到低选择符合条件的增长档位，预览后确认提交；支持类目筛选。
+// @version      3.3.0
+// @description  TEMU 卖家中心「流量增长」批量报名（两步式全屏面板）：点「开始获取数据」只读扫描全店 SKU 并自动补上商品类目 → 顶部可按类目筛选，列表里一目了然哪些能被报名、哪些因价格太低/已报过名被跳过 → 确认无误再点「确认提交」才真正提交，提交范围严格限定在当前类目 + 已勾选。全程走接口，3 万 SKU 约 1 分钟
 // @author       洋芋
-// @match        https://agentseller.temu.com/main/adjust-price-manage/high-price*
+// @match        https://agentseller.temu.com/main/flow-grow*
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @run-at       document-idle
@@ -17,13 +17,15 @@
 
 (function () {
   'use strict';
-  if (window.__tfgV35) return;
-  window.__tfgV35 = true;
+  if (window.__tfgV3) return;
+  window.__tfgV3 = true;
 
   // ============ 配置 ============
   const CFG_KEY = 'tfg_v3_cfg';
   const DEFAULTS = {
-    floor: 16,      // 最低价：调整后日常价和活动价均不得低于它
+    floor: 16,      // 普通底价：降价后 / 活动价都不得低于它
+    highFrom: 20,   // 原价 ≥ 这个数的商品，用下面的高价底价
+    highFloor: 19,
     maxSku: 0,      // 0 = 不限
     batch: 10,
     delay: 900
@@ -38,7 +40,6 @@
     } catch (e) { return {}; }
   }
   const cfg = Object.assign({}, DEFAULTS, loadCfg());
-  cfg.floor = Number.isFinite(Number(cfg.minPrice)) ? Number(cfg.minPrice) : cfg.floor;
   function saveCfg() {
     const raw = JSON.stringify(cfg);
     try {
@@ -375,12 +376,14 @@
     mask = h(`<div class="tfg-mask" id="tfg-mask"><div class="tfg-panel">
       <div class="tfg-head">
         <div class="tfg-logo">🌱</div>
-        <div class="tfg-h1">流量增长 · 批量报名<i>接口版 v3.5.0</i></div>
+        <div class="tfg-h1">流量增长 · 批量报名<i>接口版 v3.3.0</i></div>
         <div class="tfg-shop" id="tfg-shop"></div>
         <button class="tfg-x" id="tfg-x" title="收起">×</button>
       </div>
       <div class="tfg-cfg" id="tfg-cfg">
-        <label>最低价（含等于，日常价和活动价均需达标） <input id="tfg-floor" type="number" min="0" step="0.01"> 元</label>
+        <label>底价 <input id="tfg-floor" type="number" step="0.01"> 元</label>
+        <span class="tfg-sep"></span>
+        <label>原价 ≥ <input id="tfg-highfrom" type="number" step="0.01"> 元的商品，底价用 <input id="tfg-highfloor" type="number" step="0.01"> 元</label>
         <span class="tfg-link" id="tfg-adv-toggle">高级 ▾</span>
         <div class="tfg-adv" id="tfg-adv">
           <label>最多报 <input id="tfg-maxsku" type="number" min="0" step="1"> 个 SKU（0=不限）</label>
@@ -445,6 +448,8 @@
     cfNo = root.querySelector('#tfg-cfno');
 
     root.querySelector('#tfg-floor').value = cfg.floor;
+    root.querySelector('#tfg-highfrom').value = cfg.highFrom;
+    root.querySelector('#tfg-highfloor').value = cfg.highFloor;
     root.querySelector('#tfg-maxsku').value = cfg.maxSku;
     root.querySelector('#tfg-batch').value = cfg.batch;
     root.querySelector('#tfg-delay').value = cfg.delay;
@@ -469,7 +474,7 @@
       renderFoot();
     });
 
-    ['floor', 'maxsku', 'batch', 'delay'].forEach(id => {
+    ['floor', 'highfrom', 'highfloor', 'maxsku', 'batch', 'delay'].forEach(id => {
       root.querySelector('#tfg-' + id).addEventListener('change', readCfg);
     });
 
@@ -530,7 +535,8 @@
       return isNaN(v) ? d : v;
     };
     cfg.floor = val('floor', DEFAULTS.floor);
-    cfg.minPrice = cfg.floor;
+    cfg.highFrom = val('highfrom', DEFAULTS.highFrom);
+    cfg.highFloor = val('highfloor', DEFAULTS.highFloor);
     cfg.maxSku = Math.max(0, Math.round(val('maxsku', DEFAULTS.maxSku)));
     cfg.batch = Math.max(1, Math.round(val('batch', DEFAULTS.batch)));
     cfg.delay = Math.max(200, Math.round(val('delay', DEFAULTS.delay)));
@@ -917,7 +923,7 @@
     const ORDER = { ok: 0, submitted: 1, floor: 2, done: 3, fail: 4, none: 5 };
     rows.sort((a, b) => (ORDER[a.status] - ORDER[b.status]) || (a.pid - b.pid));
 
-    // 默认不限制符合条件的 SKU 数量；保留用户设置的最多报名数。
+    // 最多报 N 个：只勾选前 N 个可提交项
     const okRows = rows.filter(r => r.status === 'ok');
     if (cfg.maxSku > 0 && okRows.length > cfg.maxSku) {
       okRows.forEach((r, i) => { r.picked = i < cfg.maxSku; });
@@ -970,36 +976,26 @@
       return Object.assign(base, { status: 'none', reason: '平台没给降价档位，当前不可报名' });
     }
 
-    const floorFen = Math.round(cfg.floor * 100);
-    const best = selectEligibleTier(tiers, floorFen);
-
-    if (!best) {
-      const highestPrice = Number(tiers[0]?.suggestSupplyPrice);
-      const highestActivityPrice = highestPrice - 1;
-      return Object.assign(base, {
-        status: 'floor',
-        afterFen: Number.isFinite(highestPrice) ? highestPrice : null,
-        actFen: Number.isFinite(highestActivityPrice) ? highestActivityPrice : null,
-        reason: '所有增长档位均低于最低价 ¥' + yuan(floorFen),
-      });
-    }
-
-    const afterFen = Number(best.suggestSupplyPrice);
+    // 降幅最小的档 = suggestSupplyPrice 最大
+    tiers.sort((a, b) => b.suggestSupplyPrice - a.suggestSupplyPrice);
+    const best = tiers[0];
+    const afterFen = best.suggestSupplyPrice;
     const actFen = afterFen - 1;
+    const afterYuan = afterFen / 100;
+    const floorFen = Math.round((afterYuan >= cfg.highFrom ? cfg.highFloor : cfg.floor) * 100);
+
     const row = Object.assign(base, { afterFen, actFen, tier: best });
+    if (afterFen < floorFen || actFen < floorFen) {
+      row.status = 'floor';
+      row.reason = '降价后 ¥' + yuan(afterFen) + '、活动 ¥' + yuan(actFen) +
+        '，低于底价 ¥' + yuan(floorFen);
+      return row;
+    }
     row.status = 'ok';
     row.picked = true;
-    row.reason = '选择符合最低价的最高档：日常 ¥' + yuan(afterFen) + '、活动 ¥' + yuan(actFen);
+    row.reason = '降价后 ¥' + yuan(afterFen) + '、活动 ¥' + yuan(actFen) +
+      '，不低于底价 ¥' + yuan(floorFen);
     return row;
-  }
-
-  function selectEligibleTier(tiers, floorFen) {
-    return tiers
-      .filter(tier => {
-        const afterFen = Number(tier.suggestSupplyPrice);
-        return Number.isFinite(afterFen) && afterFen >= floorFen && afterFen - 1 >= floorFen;
-      })
-      .sort((a, b) => Number(b.suggestSupplyPrice) - Number(a.suggestSupplyPrice))[0] || null;
   }
 
   // ============ 提交 ============
@@ -1201,13 +1197,12 @@
   // ============ 启动 ============
   let autoOpened = false;
   function boot() {
-    if (!/\/main\/adjust-price-manage\/high-price/.test(location.pathname)) return;
+    if (!/\/main\/flow-grow/.test(location.pathname)) return;
     if (!document.getElementById('tfg-root')) {
+      const had = root;
       build();
-      const fab = root.querySelector('#tfg-fab');
-      fab.style.display = 'flex';
+      if (!had) open();
     }
-    if (root) root.style.display = '';
   }
 
   if (document.readyState === 'loading') {
