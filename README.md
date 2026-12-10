@@ -16,6 +16,7 @@ TEMU ScriptCat 自改版脚本，去掉本地下载器依赖，并支持 GitHub 
 - 7 批量自动拒绝核价: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-life-7-reject.user.js
 - 9 按模板自动上传资质（FCM / FCM DoC）: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-life-9-qualification.user.js
 - 批量报名流量增长（流量增长页，接口版，两步式面板 + 类目筛选）: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E6%89%B9%E9%87%8F%E6%8A%A5%E5%90%8D%E6%B5%81%E9%87%8F%E5%A2%9E%E9%95%BF.user.js
+- Temu 商品流量视角-接口版长期提效阈值批处理: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-longterm-price-threshold.user.js
 - TEMU商品信息抓取下载: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/TEMU%E5%95%86%E5%93%81%E4%BF%A1%E6%81%AF%E6%8A%93%E5%8F%96%E4%B8%8B%E8%BD%BD.user.js
 - TEMU商品列表导出: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/TEMU%E5%95%86%E5%93%81%E5%88%97%E8%A1%A8%E5%AF%BC%E5%87%BA.user.js
 - TEMU单店巡查脚本: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/TEMU%E5%8D%95%E5%BA%97%E5%B7%A1%E6%9F%A5%E8%84%9A%E6%9C%AC.user.js
@@ -28,6 +29,8 @@ TEMU ScriptCat 自改版脚本，去掉本地下载器依赖，并支持 GitHub 
   - 说明文档：[商品上架全托版自改版-说明.md](%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88-%E8%AF%B4%E6%98%8E.md)（模板与配图、草稿核验、重复跳过和 CSV 时间怎么看）；[构建与维护](docs/listing-maintenance.md)。当前 v1.7.21：同批最多 2 款 × 每款 6 图，商品写请求逐款执行；正式上架自动带商品合规声明，不展示设置或勾选框；按店铺记住草稿／正式上架选择，刷新不自动运行，上架与失败重跑仍须确认；进度区保存最近 30 次表格、图片目录名、操作时间与结果，可下载 TXT。
 
 以后修改脚本时提高 `@version` 并推送到 GitHub，ScriptCat 的“检查更新”即可更新。
+
+长期提效阈值批处理支持全量扫描当前页面接口返回的待处理 SPU，按所有 SKU 的长期目标价及活动目标价（如有）均不低于设定值进行预览筛选；提交全部符合条件的 SPU 前仍会要求确认。
 
 `商品主图视频批量更新` v1.5.1 运行在 TEMU 图片/视频更新任务页。先在网页选择“全部”和所需商品分类，点击网页“查询”；脚本沿用该次查询的分类、状态、货号、语言等条件及每页条数，不再无条件扫描全店。上传一次视频后，每页检查完成立即提交该页缺视频的商品，再读取下一页。默认实际更新，“仅预览，不提交”为可选项、默认关闭；“同时补详情视频”默认关闭，开启后也只补详情空项。已有视频即使质量不佳也不会替换。
 
