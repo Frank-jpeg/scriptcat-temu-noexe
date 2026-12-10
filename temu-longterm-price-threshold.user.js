@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Temu 商品流量视角-接口版长期提效阈值批处理
 // @namespace    local.temu.price-threshold.api
-// @version      0.2.3
+// @version      0.2.4
 // @description  接口版：全量扫描待处理 SPU，按所有小规格目标价不低于阈值筛选，逐个提交长期提效；带预览、进度日志和失败处理策略。
 // @match        https://agentseller.temu.com/main/adjust-price-manage/high-price*
 // @run-at       document-idle
@@ -163,7 +163,7 @@
       <div class="title">
         <span class="title-left">
           <span class="title-text">Temu 接口版长期提效</span>
-          <span class="small">v0.2.3 全量扫描</span>
+          <span class="small">v0.2.4 全量扫描</span>
         </span>
         <button id="tp-toggle" class="mini" type="button" title="收起面板">收起</button>
       </div>

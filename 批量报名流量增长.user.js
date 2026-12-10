@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         批量报名流量增长
 // @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
-// @version      3.4.0
+// @version      3.5.0
 // @description  TEMU 卖家中心「流量增长」批量报名：按最低价从高到低选择符合条件的增长档位，预览后确认提交；支持类目筛选。
 // @author       洋芋
-// @match        https://agentseller.temu.com/main/flow-grow*
+// @match        https://agentseller.temu.com/main/adjust-price-manage/high-price*
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @run-at       document-idle
@@ -17,8 +17,8 @@
 
 (function () {
   'use strict';
-  if (window.__tfgV34) return;
-  window.__tfgV34 = true;
+  if (window.__tfgV35) return;
+  window.__tfgV35 = true;
 
   // ============ 配置 ============
   const CFG_KEY = 'tfg_v3_cfg';
@@ -375,7 +375,7 @@
     mask = h(`<div class="tfg-mask" id="tfg-mask"><div class="tfg-panel">
       <div class="tfg-head">
         <div class="tfg-logo">🌱</div>
-        <div class="tfg-h1">流量增长 · 批量报名<i>接口版 v3.4.0</i></div>
+        <div class="tfg-h1">流量增长 · 批量报名<i>接口版 v3.5.0</i></div>
         <div class="tfg-shop" id="tfg-shop"></div>
         <button class="tfg-x" id="tfg-x" title="收起">×</button>
       </div>
@@ -1201,12 +1201,13 @@
   // ============ 启动 ============
   let autoOpened = false;
   function boot() {
-    if (!/\/main\/flow-grow/.test(location.pathname)) return;
+    if (!/\/main\/adjust-price-manage\/high-price/.test(location.pathname)) return;
     if (!document.getElementById('tfg-root')) {
-      const had = root;
       build();
-      if (!had) open();
+      const fab = root.querySelector('#tfg-fab');
+      fab.style.display = 'flex';
     }
+    if (root) root.style.display = '';
   }
 
   if (document.readyState === 'loading') {
