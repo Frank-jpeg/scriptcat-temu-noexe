@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         批量报名流量增长
 // @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
-// @version      3.3.0
+// @version      3.6.0
 // @description  TEMU 卖家中心「流量增长」批量报名（两步式全屏面板）：点「开始获取数据」只读扫描全店 SKU 并自动补上商品类目 → 顶部可按类目筛选，列表里一目了然哪些能被报名、哪些因价格太低/已报过名被跳过 → 确认无误再点「确认提交」才真正提交，提交范围严格限定在当前类目 + 已勾选。全程走接口，3 万 SKU 约 1 分钟
 // @author       洋芋
 // @match        https://agentseller.temu.com/main/flow-grow*
@@ -376,7 +376,7 @@
     mask = h(`<div class="tfg-mask" id="tfg-mask"><div class="tfg-panel">
       <div class="tfg-head">
         <div class="tfg-logo">🌱</div>
-        <div class="tfg-h1">流量增长 · 批量报名<i>接口版 v3.3.0</i></div>
+        <div class="tfg-h1">流量增长 · 批量报名<i>接口版 v3.6.0</i></div>
         <div class="tfg-shop" id="tfg-shop"></div>
         <button class="tfg-x" id="tfg-x" title="收起">×</button>
       </div>
