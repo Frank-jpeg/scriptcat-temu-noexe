@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         批量报名流量增长
 // @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
-// @version      3.6.0
+// @version      3.7.0
 // @description  TEMU 卖家中心「流量增长」批量报名（两步式全屏面板）：点「开始获取数据」只读扫描全店 SKU 并自动补上商品类目 → 顶部可按类目筛选，列表里一目了然哪些能被报名、哪些因价格太低/已报过名被跳过 → 确认无误再点「确认提交」才真正提交，提交范围严格限定在当前类目 + 已勾选。全程走接口，3 万 SKU 约 1 分钟
 // @author       洋芋
 // @match        https://agentseller.temu.com/main/flow-grow*
@@ -64,24 +64,8 @@
     return null;
   }
 
-  async function api(path, body) {
-    const mallid = getMallId();
-    if (!mallid) throw new Error('读不到 mallid，请确认已登录卖家后台');
-    const res = await fetch(BASE + path, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'content-type': 'application/json', 'mallid': mallid },
-      body: JSON.stringify(body || {})
-    });
-    const text = await res.text();
-    let json;
-    try { json = JSON.parse(text); } catch (e) {
-      throw new Error(path + ' 返回非 JSON：' + text.slice(0, 120));
-    }
-    if (!json.success && json.errorMsg) {
-      throw new Error(path + ' 失败：' + (json.errorMsg || json.errorCode));
-    }
-    return json.result || {};
+  function api(path, body) {
+    return xhrPost(BASE + path, body || {});
   }
 
   // 商品列表接口带完整类目树；流量增长那套接口一个类目字段都没有
@@ -91,8 +75,10 @@
   function xhrPost(path, body) {
     return new Promise((resolve, reject) => {
       const mallid = getMallId();
+      if (!mallid) return reject(new Error('读不到 mallid，请确认已登录卖家后台'));
       const x = new XMLHttpRequest();
       x.open('POST', path, true);
+      x.withCredentials = true;
       x.setRequestHeader('content-type', 'application/json');
       if (mallid) x.setRequestHeader('mallid', mallid);
       x.onreadystatechange = () => {
@@ -100,7 +86,7 @@
         if (x.status < 200 || x.status >= 300) return reject(new Error('HTTP ' + x.status));
         let j;
         try { j = JSON.parse(x.responseText || '{}'); } catch (e) { return reject(new Error('返回不是 JSON')); }
-        if (!j.success) return reject(new Error(j.errorMsg || '接口报错'));
+        if (!j.success) return reject(new Error(j.errorMsg || j.errorCode || '接口报错'));
         resolve(j.result || {});
       };
       x.onerror = () => reject(new Error('网络错误'));
@@ -376,7 +362,7 @@
     mask = h(`<div class="tfg-mask" id="tfg-mask"><div class="tfg-panel">
       <div class="tfg-head">
         <div class="tfg-logo">🌱</div>
-        <div class="tfg-h1">流量增长 · 批量报名<i>接口版 v3.6.0</i></div>
+        <div class="tfg-h1">流量增长 · 批量报名<i>接口版 v3.7.0</i></div>
         <div class="tfg-shop" id="tfg-shop"></div>
         <button class="tfg-x" id="tfg-x" title="收起">×</button>
       </div>
@@ -841,7 +827,13 @@
     try {
       first = await api('pageQuery', { pageInfo: { pageNo: 1, pageSize } });
     } catch (e) {
+      S.phase = 'idle';
+      invalidate();
+      renderStats(); renderRows(); renderFoot();
+      setBar(0);
+      footText('读取商品列表失败：' + esc(e.message), '请检查登录状态和页面状态后重试。');
       toast('读取第 1 页失败：' + e.message);
+      return;
     }
 
     if (first) {
