@@ -8,7 +8,7 @@
     window.fixture = { calls: [], logs: [], mode: 'success', rejected: new Set(), hold: null, release: null };
     window.addEventListener('goldabcd-noexe-log-event', e => fixture.logs.push(e.detail));
     window.confirm = () => true;
-    window.fetch = async (url, options) => {
+    const mockRequest = async (url, options) => {
         if (!String(url).startsWith('https://agentseller.temu.com/api/')) throw new Error('模拟页面禁止外部请求');
         const body = JSON.parse(options.body);
         const call = { url, body, mall: options.headers.mallid };
@@ -29,6 +29,20 @@
             fixture.rejected.add(order);
         }
         return { ok: true, status: 200, json: async () => ({ success: true, result: {} }) };
+    };
+    window.fetch = mockRequest;
+    // 第 1 个脚本改用 XHR，测试页仍只处理模拟数据。
+    window.XMLHttpRequest = class {
+        open(method, url) { this.url = url; this.headers = {}; }
+        setRequestHeader(key, value) { this.headers[key] = value; }
+        async send(body) {
+            try {
+                const response = await mockRequest(this.url, { headers: this.headers, body });
+                this.status = response.status;
+                this.responseText = JSON.stringify(await response.json());
+            } catch { this.onerror(); return; }
+            this.onload();
+        }
     };
 </script>
 <script src="/price.js"></script><script src="/reject.js"></script></html>

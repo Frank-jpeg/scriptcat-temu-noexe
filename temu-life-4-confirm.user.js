@@ -4,7 +4,7 @@
 // @description  确认商品信息（自改版，无需下载器EXE，复用提交核价运行日志）
 // @author       TonyTonyYang
 // @match        https://agentseller.temu.com/newon/product-select*
-// @version      2026.0803.2
+// @version      2026.1217.1
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_registerMenuCommand
@@ -428,26 +428,30 @@ async function postTemu(url, data) {
     }
 
     try {
-        const res = await fetch(url, {
-            method: "POST",
-            headers: {
-                "accept": "*/*",
-                "content-type": "application/json",
-                "mallid": mallId
-            },
-            body: JSON.stringify(data)
+        // 佳同等扩展可能改写页面 fetch。直接用同源 XHR，避免失败后换通道重发。
+        const res = await new Promise((resolve, reject) => {
+            const xhr = new XMLHttpRequest();
+            xhr.open("POST", url, true);
+            xhr.setRequestHeader("accept", "*/*");
+            xhr.setRequestHeader("content-type", "application/json");
+            xhr.setRequestHeader("mallid", mallId);
+            xhr.onload = () => resolve(xhr);
+            xhr.onerror = () => reject(new Error("网络请求失败"));
+            xhr.onabort = () => reject(new Error("请求已中断"));
+            xhr.ontimeout = () => reject(new Error("请求超时"));
+            xhr.send(JSON.stringify(data));
         });
 
         let result;
         try {
-            result = await res.json();
+            result = JSON.parse(res.responseText);
         } catch (e) {
             finishLog("error", noExeEndpointTitle(url) + "；HTTP " + res.status + "；响应 JSON 解析失败：" + e.message);
             throw e;
         }
 
         const message = noExeLogMessageFor(url, res.status, data, result, "");
-        if (!res.ok) {
+        if (res.status < 200 || res.status >= 300) {
             finishLog("error", message);
         } else if (result && result.success === false) {
             finishLog("fail", message || "接口返回 success=false");
