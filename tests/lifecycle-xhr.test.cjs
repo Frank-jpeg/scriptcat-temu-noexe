@@ -8,6 +8,7 @@ const vm = require('node:vm');
 const scripts = {
     'temu-life-1-price': '/api/kiana/magnus/mms/price/bargain-no-bom/batch',
     'temu-life-2-jit': '/visage-agent-seller/product/skc/batchOpenJit',
+    'temu-life-3-stock': '/darwin-mms/api/kiana/foredawn/sales/stock/updateMmsSkuSalesStock',
     'temu-life-4-confirm': '/bg-brando-mms/goods/batchSupplierConfirm',
 };
 
@@ -15,9 +16,11 @@ for (const [name, writePath] of Object.entries(scripts)) {
     const source = fs.readFileSync(path.join(__dirname, '..', name + '.user.js'), 'utf8');
     const fn = source.match(/async function postTemu\(url, data\) \{[\s\S]*?\n\}/)[0];
     const host = 'https://agentseller.temu.com';
-    const query = '/api/kiana/mms/robin/searchForChainSupplier';
+    const stock = name === 'temu-life-3-stock';
+    const query = stock ? '/visage-agent-seller/product/skc/pageQuery' : '/api/kiana/mms/robin/searchForChainSupplier';
+    const list = stock ? { total: 0, pageItems: [] } : { dataList: [] };
     const cases = [
-        ['全托列表', query, 200, '{"success":true,"result":{"dataList":[]}}', 'success'],
+        ['全托列表', query, 200, JSON.stringify({ success: true, result: list }), 'success'],
         ['提交成功', writePath, 200, '{"success":true}', 'success'],
         ['业务失败', writePath, 200, '{"success":false}', 'fail'],
         ['HTTP 异常', query, 403, '{"success":false}', 'error'],
@@ -26,6 +29,14 @@ for (const [name, writePath] of Object.entries(scripts)) {
         ['中断', writePath, 0, '', 'error', /中断/, 'onabort'],
         ['超时', writePath, 0, '', 'error', /超时/, 'ontimeout'],
     ];
+    if (stock) {
+        const base = '/darwin-mms/api/kiana/ghost/btg/sales/stock/';
+        cases.push(
+            ['半托库存查询', base + 'queryBtgProductStockInfo', 200, '{"success":true,"result":{"productStockList":[]}}', 'success'],
+            ['半托库存提交', base + 'updateMmsBtgProductSalesStock', 200, '{"success":true}', 'success'],
+            ['半托提交断网', base + 'updateMmsBtgProductSalesStock', 0, '', 'error', /网络/, 'onerror'],
+        );
+    }
     for (const [label, endpoint, status, text, type, rejection, event = 'onload'] of cases) {
         test(name + ' ' + label, async () => {
             let sends = 0, fetches = 0;
