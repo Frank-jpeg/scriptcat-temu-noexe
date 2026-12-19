@@ -4,7 +4,7 @@
 // @description  提交核价（自改版，无需下载器EXE，带可视化配置、接口日志和业务明细）
 // @author       TonyTonyYang
 // @match        https://agentseller.temu.com/newon/product-select*
-// @version      2026.1219.5
+// @version      2026.1219.6
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_registerMenuCommand
@@ -15,7 +15,7 @@
 
 const NOEXE_STORAGE_KEY = "goldabcd_noexe_config_v1";
 const NOEXE_STORAGE_BACKUP_KEY = "goldabcd_noexe_config_v1_local_backup";
-const NOEXE_UI_VERSION = "2026.1219.5";
+const NOEXE_UI_VERSION = "2026.1219.6";
 const NOEXE_DEFAULT_CONFIG = {
     "version": 1,
     "malls": [],
@@ -76,8 +76,8 @@ const NOEXE_DOCK_DEFAULT_STATE = {
     top: 132,
     collapsed: false
 };
-const NOEXE_DOCK_BTN_HEIGHT = 34;
-const NOEXE_DOCK_BTN_GAP = 6;
+const NOEXE_DOCK_BTN_HEIGHT = 32;
+const NOEXE_DOCK_BTN_GAP = 5;
 const NOEXE_DOCK_BODY_PAD = 8;
 let noExeDockState = null;
 let noExeDockSyncRaf = 0;
@@ -344,7 +344,7 @@ function ensureNoExeConfigButton() {
                 z-index: 2147483640;
                 display: flex;
                 flex-direction: column;
-                min-width: 356px;
+                min-width: 0;
                 width: max-content;
                 max-width: calc(100vw - 16px);
                 background: transparent;
@@ -1673,8 +1673,8 @@ function noExeWatchShadowPanel(panel) {
     observer.observe(panel, { attributes: true, attributeFilter: ["hidden"] });
 }
 
-function noExeApplyLightButtonStyle(button, collapsed, left, top, width) {
-    const key = collapsed ? "hidden" : [left, top, width].join(",");
+function noExeApplyLightButtonStyle(button, collapsed, left, top, maxWidth) {
+    const key = collapsed ? "hidden" : [left, top, maxWidth].join(",");
     if (button.dataset.noexeDockKey === key && button.dataset.noexeDockManaged === "1") return;
     button.dataset.noexeDockManaged = "1";
     button.dataset.noexeDockKey = key;
@@ -1682,20 +1682,24 @@ function noExeApplyLightButtonStyle(button, collapsed, left, top, width) {
         button.style.setProperty("display", "none", "important");
         return;
     }
-    button.style.setProperty("display", "block", "important");
+    const lineHeight = Math.max(18, NOEXE_DOCK_BTN_HEIGHT - 2);
+    button.style.setProperty("display", "inline-block", "important");
     button.style.setProperty("position", "fixed", "important");
     button.style.setProperty("left", left + "px", "important");
     button.style.setProperty("top", top + "px", "important");
-    button.style.setProperty("width", width + "px", "important");
+    button.style.setProperty("right", "auto", "important");
+    button.style.setProperty("width", "auto", "important");
+    button.style.setProperty("min-width", "0", "important");
+    button.style.setProperty("max-width", maxWidth + "px", "important");
     button.style.setProperty("height", NOEXE_DOCK_BTN_HEIGHT + "px", "important");
     button.style.setProperty("margin", "0", "important");
-    button.style.setProperty("padding", "6px 10px", "important");
+    button.style.setProperty("padding", "0 10px", "important");
     button.style.setProperty("box-sizing", "border-box", "important");
     button.style.setProperty("background-color", "pink", "important");
     button.style.setProperty("color", "#111827", "important");
     button.style.setProperty("border", "1px solid #f4a4be", "important");
     button.style.setProperty("border-radius", "7px", "important");
-    button.style.setProperty("font", '500 13px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, "Microsoft YaHei", sans-serif', "important");
+    button.style.setProperty("font", '500 13px/' + lineHeight + 'px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, "Microsoft YaHei", sans-serif', "important");
     button.style.setProperty("text-align", "left", "important");
     button.style.setProperty("white-space", "nowrap", "important");
     button.style.setProperty("overflow", "hidden", "important");
@@ -1719,7 +1723,7 @@ function noExeApplyLightPanelStyle(panel, pos) {
     panel.style.setProperty("overflow", "auto", "important");
 }
 
-function noExeApplyShadowDockStyle(item, collapsed, left, top, width, panelPos, fromDrag) {
+function noExeApplyShadowButtonStyle(item, collapsed, left, top, maxWidth) {
     let styleEl = item.shadowRoot.querySelector('style[data-noexe-dock="1"]');
     if (!styleEl) {
         styleEl = document.createElement("style");
@@ -1727,24 +1731,28 @@ function noExeApplyShadowDockStyle(item, collapsed, left, top, width, panelPos, 
         item.shadowRoot.appendChild(styleEl);
     }
 
+    const lineHeight = Math.max(18, NOEXE_DOCK_BTN_HEIGHT - 2);
     const openCss = collapsed
         ? ".open{display:none!important;}"
         : [
             ".open{",
-            "display:block!important;",
+            "display:inline-block!important;",
             "position:fixed!important;",
             "left:" + left + "px!important;",
             "top:" + top + "px!important;",
-            "width:" + width + "px!important;",
+            "right:auto!important;",
+            "width:auto!important;",
+            "min-width:0!important;",
+            "max-width:" + maxWidth + "px!important;",
             "height:" + NOEXE_DOCK_BTN_HEIGHT + "px!important;",
             "margin:0!important;",
-            "padding:6px 10px!important;",
+            "padding:0 10px!important;",
             "box-sizing:border-box!important;",
             "background:pink!important;",
             "color:#111827!important;",
             "border:1px solid #f4a4be!important;",
             "border-radius:7px!important;",
-            'font:500 13px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,"Microsoft YaHei",sans-serif!important;',
+            'font:500 13px/' + lineHeight + 'px -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,"Microsoft YaHei",sans-serif!important;',
             "text-align:left!important;",
             "white-space:nowrap!important;",
             "overflow:hidden!important;",
@@ -1754,6 +1762,19 @@ function noExeApplyShadowDockStyle(item, collapsed, left, top, width, panelPos, 
             "box-shadow:0 2px 6px rgba(15,23,42,.10)!important;",
             "}"
         ].join("");
+
+    if (styleEl.textContent !== openCss) {
+        styleEl.textContent = openCss;
+    }
+}
+
+function noExeApplyShadowPanelStyle(item, panelPos, fromDrag) {
+    let styleEl = item.shadowRoot.querySelector('style[data-noexe-dock-panel="1"]');
+    if (!styleEl) {
+        styleEl = document.createElement("style");
+        styleEl.setAttribute("data-noexe-dock-panel", "1");
+        item.shadowRoot.appendChild(styleEl);
+    }
 
     let panelCss = ".panel{z-index:2147483645!important;}";
     if (item.managePanel === "full" && panelPos) {
@@ -1769,9 +1790,8 @@ function noExeApplyShadowDockStyle(item, collapsed, left, top, width, panelPos, 
         ].join("");
     }
 
-    const nextCss = openCss + "\n" + panelCss;
-    if (styleEl.textContent !== nextCss) {
-        styleEl.textContent = nextCss;
+    if (styleEl.textContent !== panelCss) {
+        styleEl.textContent = panelCss;
     }
 
     if (item.panel) {
@@ -1837,33 +1857,50 @@ function noExeSyncDock(options) {
 
     const bodyRect = !collapsed ? body.getBoundingClientRect() : null;
     const btnLeft = bodyRect ? Math.round(bodyRect.left + NOEXE_DOCK_BODY_PAD) : clampedLeft + NOEXE_DOCK_BODY_PAD;
-    const btnWidth = bodyRect
-        ? Math.max(120, Math.round(bodyRect.width - NOEXE_DOCK_BODY_PAD * 2))
-        : Math.max(120, dockWidth - NOEXE_DOCK_BODY_PAD * 2);
+    const btnMaxWidth = Math.max(120, Math.min(340, Math.max(160, vw - btnLeft - 8)));
     let cursorTop = bodyRect
         ? Math.round(bodyRect.top + NOEXE_DOCK_BODY_PAD)
         : (clampedTop + headerHeight + NOEXE_DOCK_BODY_PAD);
 
+    const itemTops = [];
     for (let i = 0; i < items.length; i++) {
         const item = items[i];
         const itemTop = cursorTop;
-        let panelPos = null;
-        if (item.panel) {
-            const panelW = item.panel.offsetWidth || 430;
-            const panelH = item.panel.offsetHeight || 360;
-            const anchorTop = collapsed ? clampedTop : itemTop;
-            panelPos = noExeComputeSubPanelPos(clampedLeft, dockWidth, anchorTop, panelW, panelH, vw, vh);
-        }
-
+        itemTops.push(itemTop);
         if (item.kind === "light") {
-            noExeApplyLightButtonStyle(item.button, collapsed, btnLeft, itemTop, btnWidth);
-            if (item.panel && panelPos) {
-                noExeApplyLightPanelStyle(item.panel, panelPos);
-            }
+            noExeApplyLightButtonStyle(item.button, collapsed, btnLeft, itemTop, btnMaxWidth);
         } else {
-            noExeApplyShadowDockStyle(item, collapsed, btnLeft, itemTop, btnWidth, panelPos, fromDrag);
+            noExeApplyShadowButtonStyle(item, collapsed, btnLeft, itemTop, btnMaxWidth);
         }
         cursorTop += NOEXE_DOCK_BTN_HEIGHT + NOEXE_DOCK_BTN_GAP;
+    }
+
+    let maxActualBtnWidth = 0;
+    if (!collapsed) {
+        for (let i = 0; i < items.length; i++) {
+            const rect = items[i].button.getBoundingClientRect();
+            if (rect && rect.width > maxActualBtnWidth) {
+                maxActualBtnWidth = Math.ceil(rect.width);
+            }
+        }
+    }
+    const panelAnchorWidth = (!collapsed && maxActualBtnWidth > 0)
+        ? Math.max(120, maxActualBtnWidth + NOEXE_DOCK_BODY_PAD * 2)
+        : dockWidth;
+
+    for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        if (!item.panel) continue;
+        const itemTop = itemTops[i];
+        const panelW = item.panel.offsetWidth || 430;
+        const panelH = item.panel.offsetHeight || 360;
+        const anchorTop = collapsed ? clampedTop : itemTop;
+        const panelPos = noExeComputeSubPanelPos(clampedLeft, panelAnchorWidth, anchorTop, panelW, panelH, vw, vh);
+        if (item.kind === "light") {
+            noExeApplyLightPanelStyle(item.panel, panelPos);
+        } else {
+            noExeApplyShadowPanelStyle(item, panelPos, fromDrag);
+        }
     }
 }
 
