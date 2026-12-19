@@ -4,7 +4,7 @@
 // @description  提交核价（自改版，无需下载器EXE，带可视化配置、接口日志和业务明细）
 // @author       TonyTonyYang
 // @match        https://agentseller.temu.com/newon/product-select*
-// @version      2026.1217.1
+// @version      2026.1219.1
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_registerMenuCommand
@@ -15,7 +15,7 @@
 
 const NOEXE_STORAGE_KEY = "goldabcd_noexe_config_v1";
 const NOEXE_STORAGE_BACKUP_KEY = "goldabcd_noexe_config_v1_local_backup";
-const NOEXE_UI_VERSION = "2026.1217.1";
+const NOEXE_UI_VERSION = "2026.1219.1";
 const NOEXE_DEFAULT_CONFIG = {
     "version": 1,
     "malls": [],
@@ -55,10 +55,17 @@ let noExeUiContext = null;
 const noExeOriginalConsoleLog = console.log.bind(console);
 let noExeLogCounter = 0;
 let noExeLogRenderTimer = null;
+const NOEXE_LOG_VIEW_MODES = [
+    { key: "readable", label: "简洁视图（推荐）" },
+    { key: "errors", label: "只看问题" },
+    { key: "all", label: "全部（含接口请求）" }
+];
+let noExeLogEntrySeq = 0;
 let noExeLogState = {
-    stats: { total: 0, success: 0, fail: 0, apiError: 0, inFlight: 0, detail: 0 },
+    stats: { total: 0, success: 0, fail: 0, apiError: 0, inFlight: 0, detail: 0, detailError: 0 },
     active: {},
     filter: "all",
+    viewMode: "readable",
     searchText: "",
     entries: []
 };
@@ -677,25 +684,165 @@ function ensureNoExeConfigButton() {
             .noexe-log-mask[hidden] { display: none; }
             .noexe-stat-grid {
                 display: grid;
-                grid-template-columns: repeat(6, minmax(92px, 1fr));
+                grid-template-columns: repeat(4, minmax(110px, 1fr));
                 gap: 10px;
                 margin-bottom: 12px;
             }
             .noexe-stat {
                 background: #fff;
                 border: 1px solid #e5e7eb;
-                border-radius: 8px;
-                padding: 10px;
+                border-radius: 10px;
+                padding: 10px 12px;
+            }
+            .noexe-stat.is-danger {
+                border-color: #fecaca;
+                background: #fef2f2;
+            }
+            .noexe-stat.is-success {
+                border-color: #bbf7d0;
+                background: #f0fdf4;
+            }
+            .noexe-stat.is-active {
+                border-color: #fed7aa;
+                background: #fff7ed;
             }
             .noexe-stat-label {
                 color: #6b7280;
                 font-size: 12px;
             }
             .noexe-stat-value {
-                margin-top: 5px;
+                margin-top: 4px;
                 color: #111827;
                 font-size: 22px;
                 font-weight: 800;
+                font-variant-numeric: tabular-nums;
+            }
+            .noexe-stat.is-danger .noexe-stat-value { color: #b91c1c; }
+            .noexe-stat.is-success .noexe-stat-value { color: #15803d; }
+            .noexe-stat.is-active .noexe-stat-value { color: #c2410c; }
+            .noexe-stat-sub {
+                margin-top: 3px;
+                color: #6b7280;
+                font-size: 11px;
+            }
+            .noexe-overview-grid {
+                display: grid;
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+                gap: 8px;
+                margin-bottom: 12px;
+            }
+            .noexe-overview-card {
+                appearance: none;
+                width: 100%;
+                text-align: left;
+                background: #fff;
+                border: 1px solid #e5e7eb;
+                border-radius: 10px;
+                padding: 9px 10px;
+                cursor: pointer;
+                transition: border-color .15s, background-color .15s, box-shadow .15s;
+            }
+            .noexe-overview-card:hover {
+                border-color: #fdba74;
+                background: #fffaf5;
+            }
+            .noexe-overview-card.is-selected {
+                border-color: #ff6a00;
+                box-shadow: 0 0 0 2px rgba(255,106,0,.14);
+                background: #fff7ed;
+            }
+            .noexe-overview-card.has-problem {
+                border-color: #fca5a5;
+            }
+            .noexe-overview-card.is-idle {
+                opacity: .72;
+            }
+            .noexe-overview-top {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 6px;
+            }
+            .noexe-overview-name {
+                font-size: 12.5px;
+                font-weight: 700;
+                color: #111827;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+            .noexe-overview-badge {
+                flex-shrink: 0;
+                display: inline-flex;
+                align-items: center;
+                padding: 2px 7px;
+                border-radius: 999px;
+                font-size: 11px;
+                font-weight: 700;
+                background: #f3f4f6;
+                color: #4b5563;
+            }
+            .noexe-overview-badge.running { background: #ffedd5; color: #c2410c; }
+            .noexe-overview-badge.problem { background: #fee2e2; color: #b91c1c; }
+            .noexe-overview-badge.ok { background: #dcfce7; color: #15803d; }
+            .noexe-overview-latest {
+                margin-top: 5px;
+                color: #4b5563;
+                font-size: 11.5px;
+                line-height: 1.4;
+                display: -webkit-box;
+                -webkit-line-clamp: 2;
+                -webkit-box-orient: vertical;
+                overflow: hidden;
+                min-height: 16px;
+            }
+            .noexe-overview-foot {
+                margin-top: 5px;
+                display: flex;
+                justify-content: space-between;
+                gap: 6px;
+                color: #9ca3af;
+                font-size: 11px;
+            }
+            .noexe-log-controls {
+                background: #fff;
+                border: 1px solid #e5e7eb;
+                border-radius: 10px;
+                padding: 10px 12px;
+                margin-bottom: 12px;
+                display: grid;
+                gap: 8px;
+            }
+            .noexe-log-row {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                justify-content: space-between;
+                gap: 8px;
+            }
+            .noexe-log-pills {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 6px;
+            }
+            .noexe-log-pill {
+                border: 1px solid #d1d5db;
+                border-radius: 999px;
+                background: #fff;
+                color: #374151;
+                padding: 5px 10px;
+                font: 600 12px/1.1 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+                cursor: pointer;
+            }
+            .noexe-log-pill.is-active {
+                background: #111827;
+                border-color: #111827;
+                color: #fff;
+            }
+            .noexe-log-pill.is-danger.is-active {
+                background: #b91c1c;
+                border-color: #b91c1c;
+                color: #fff;
             }
             .noexe-log-list {
                 display: grid;
@@ -705,26 +852,77 @@ function ensureNoExeConfigButton() {
                 background: #fff;
                 border: 1px solid #e5e7eb;
                 border-left: 4px solid #64748b;
-                border-radius: 8px;
+                border-radius: 10px;
                 padding: 10px 12px;
             }
             .noexe-log-item.success { border-left-color: #16a34a; }
-            .noexe-log-item.fail { border-left-color: #f97316; }
-            .noexe-log-item.error { border-left-color: #dc2626; }
+            .noexe-log-item.fail { border-left-color: #ea580c; background: #fffaf5; }
+            .noexe-log-item.error { border-left-color: #dc2626; background: #fef2f2; }
             .noexe-log-item.detail { border-left-color: #2563eb; }
-            .noexe-log-item.detail-error { border-left-color: #b91c1c; background: #fff7f7; }
-            .noexe-log-line {
+            .noexe-log-item.detail-ok { border-left-color: #16a34a; }
+            .noexe-log-item.detail-error { border-left-color: #b91c1c; background: #fef2f2; }
+            .noexe-log-head {
                 display: flex;
+                align-items: center;
                 justify-content: space-between;
                 gap: 10px;
+            }
+            .noexe-log-badges {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 6px;
+                min-width: 0;
+            }
+            .noexe-tag {
+                display: inline-flex;
+                align-items: center;
+                padding: 2px 7px;
+                border-radius: 999px;
+                font-size: 11px;
+                font-weight: 700;
+                line-height: 1.3;
+            }
+            .noexe-tag.ok { background: #dcfce7; color: #166534; }
+            .noexe-tag.info { background: #dbeafe; color: #1d4ed8; }
+            .noexe-tag.warn { background: #ffedd5; color: #c2410c; }
+            .noexe-tag.error { background: #fee2e2; color: #b91c1c; }
+            .noexe-tag.script { background: #f3f4f6; color: #374151; }
+            .noexe-tag.repeat { background: #ede9fe; color: #6d28d9; }
+            .noexe-log-action-title {
                 color: #111827;
                 font-size: 13px;
                 font-weight: 700;
             }
+            .noexe-log-time {
+                flex-shrink: 0;
+                color: #6b7280;
+                font-size: 11.5px;
+                font-variant-numeric: tabular-nums;
+            }
+            .noexe-log-summary {
+                margin-top: 6px;
+                color: #1f2937;
+                font-size: 13px;
+                line-height: 1.5;
+                word-break: break-word;
+                white-space: pre-wrap;
+            }
+            .noexe-log-details {
+                margin-top: 7px;
+                border-top: 1px dashed #e5e7eb;
+                padding-top: 6px;
+            }
+            .noexe-log-details summary {
+                cursor: pointer;
+                color: #6b7280;
+                font-size: 11.5px;
+                user-select: none;
+            }
             .noexe-log-meta {
                 margin-top: 5px;
                 color: #6b7280;
-                font-size: 12px;
+                font-size: 11.5px;
                 line-height: 1.45;
                 word-break: break-all;
             }
@@ -735,13 +933,21 @@ function ensureNoExeConfigButton() {
                 width: 100%;
             }
             .noexe-log-message {
-                margin-top: 6px;
+                margin-top: 5px;
+                padding: 7px 8px;
+                border-radius: 6px;
+                background: #f8fafc;
+                border: 1px solid #e5e7eb;
                 color: #374151;
-                font-size: 12px;
+                font-size: 11.5px;
                 line-height: 1.45;
                 word-break: break-word;
                 white-space: pre-wrap;
                 font-family: Consolas, "SFMono-Regular", "Microsoft YaHei", monospace;
+            }
+            @media (max-width: 780px) {
+                .noexe-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+                .noexe-overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
             }
 
             @media (max-width: 640px) {
@@ -1764,10 +1970,13 @@ function noExeReceiveLogEvent(event) {
     if (!noExeLogState || !event || !event.detail) return;
     const detail = event.detail;
     if (detail.phase === "detail") {
+        const entryType = detail.type || "detail";
         noExeLogState.stats.detail += 1;
+        if (entryType === "detail-error") noExeLogState.stats.detailError += 1;
         noExeLogState.entries.unshift({
+            seq: ++noExeLogEntrySeq,
             time: detail.time || Date.now(),
-            type: detail.type || "detail",
+            type: entryType,
             scriptName: detail.scriptName || "",
             endpoint: detail.endpoint || "业务明细",
             endpointTitle: detail.endpointTitle || "业务明细",
@@ -1776,6 +1985,7 @@ function noExeReceiveLogEvent(event) {
             source: detail.source || ""
         });
         noExeTrimLogEntries();
+        noExeUpdateLogBadge();
         noExeScheduleLogRender();
         return;
     }
@@ -1798,6 +2008,7 @@ function noExeReceiveLogEvent(event) {
     else noExeLogState.stats.apiError += 1;
 
     noExeLogState.entries.unshift({
+        seq: ++noExeLogEntrySeq,
         time: detail.time || Date.now(),
         type: detail.type || "error",
         scriptName: detail.scriptName || "",
@@ -1883,11 +2094,128 @@ function noExeEntryMatchesLogSearch(entry, searchText) {
     return haystack.indexOf(keyword) >= 0;
 }
 
-function noExeGetFilteredLogEntries() {
-    const filterKey = noExeLogState.filter || "all";
-    const searchText = noExeLogState.searchText || "";
+function noExeGetScriptShortLabel(scriptName) {
+    const name = String(scriptName || "");
+    const matched = NOEXE_LOG_SCRIPT_FILTERS.find(function(item) {
+        return item.match && name.indexOf(item.match) >= 0;
+    });
+    if (matched) return matched.label;
+    return name || "未标记脚本";
+}
+
+function noExeIsProblemLog(entry) {
+    if (!entry) return false;
+    return entry.type === "fail" || entry.type === "error" || entry.type === "detail-error";
+}
+
+function noExeIsWriteActionLog(entry) {
+    if (!entry || entry.type !== "success") return false;
+    const title = String(entry.endpointTitle || "");
+    const endpoint = String(entry.endpoint || "");
+    if (/提交|开通|加库存|修改|确认|拒绝|上传|设置|保存|绑定|更新|合规|实拍/.test(title)) return true;
+    if (/bargain|confirm|update|submit|reject|upload|save|modify|addStock|jit|compliance/i.test(endpoint)) return true;
+    return false;
+}
+
+function noExeEntryMatchesViewMode(entry, viewMode) {
+    const mode = viewMode || noExeLogState.viewMode || "readable";
+    if (mode === "all") return true;
+    if (mode === "errors") return noExeIsProblemLog(entry);
+    if (entry.type === "detail" || entry.type === "detail-error" || entry.type === "fail" || entry.type === "error") return true;
+    return noExeIsWriteActionLog(entry);
+}
+
+function noExeCleanLogMessage(text) {
+    let cleaned = String(text || "").trim();
+    cleaned = cleaned.replace(/^(?:自动商品合规-自改版-|自动实拍图-自改版-|提交核价|开通JIT|增加库存|确认商品信息)\s*[:：-]?\s*/, "");
+    return cleaned.trim();
+}
+
+function noExeFormatHumanSummary(entry) {
+    const raw = String(entry && entry.message || "").trim();
+    const title = String(entry && (entry.endpointTitle || entry.endpoint) || "运行记录").trim();
+    if (!entry) return "";
+
+    if (entry.type === "detail" || entry.type === "detail-error") {
+        const cleaned = noExeCleanLogMessage(raw);
+        return noExeShortLogMessage(cleaned || title);
+    }
+
+    const parts = raw ? raw.split("；").map(function(item) { return item.trim(); }).filter(Boolean) : [];
+    const reqPart = parts.find(function(item) { return item.indexOf("请求：") === 0; }) || "";
+    const resPart = parts.find(function(item) { return item.indexOf("返回：") === 0; }) || "";
+    const httpPart = parts.find(function(item) { return /^HTTP\s+/.test(item); }) || "";
+    const extraParts = parts.filter(function(item) {
+        return item !== title && item !== reqPart && item !== resPart && item !== httpPart;
+    });
+
+    const msgMatch = resPart.match(/消息=([^，]+)/);
+    const totalMatch = resPart.match(/(?:total|totalCount|count)=(\d+)/);
+    const listMatch = resPart.match(/(?:dataList|pageItems|核价订单|库存SKU)=(\d+)/);
+    const reqCountMatch = reqPart.match(/(?:orderIds|itemRequests|SKC|SKU|实物库存SKU|虚拟库存SKU)=(\d+)/);
+
+    if (entry.type === "fail") {
+        const reason = (msgMatch && msgMatch[1]) || extraParts.join("；") || resPart || raw || "接口返回业务失败";
+        return `${title}失败：${reason}`;
+    }
+    if (entry.type === "error") {
+        const reason = extraParts.join("；") || httpPart || raw || "网络或接口返回异常";
+        return `${title}异常：${reason}`;
+    }
+
+    const readableBits = [];
+    if (reqCountMatch) readableBits.push(`提交 ${reqCountMatch[1]} 条`);
+    if (listMatch) readableBits.push(`返回 ${listMatch[1]} 条`);
+    if (totalMatch) readableBits.push(`共 ${totalMatch[1]} 条`);
+    if (msgMatch && msgMatch[1]) readableBits.push(msgMatch[1]);
+    if (readableBits.length) return `${title}完成（${readableBits.join("，")}）`;
+    if (extraParts.length) return `${title}：${extraParts.join("；")}`;
+    return `${title}完成`;
+}
+
+function noExeLogTagMeta(entry) {
+    if (entry.type === "detail-error") return { label: "业务异常", cls: "error", cardCls: "detail-error" };
+    if (entry.type === "error") return { label: "接口异常", cls: "error", cardCls: "error" };
+    if (entry.type === "fail") return { label: "业务失败", cls: "warn", cardCls: "fail" };
+    if (entry.type === "success") return { label: noExeIsWriteActionLog(entry) ? "执行成功" : "接口正常", cls: "ok", cardCls: "success" };
+    const text = String(entry.message || "");
+    if (/成功|完成|已保存|已更新|已开启|已提交|已确认/.test(text)) return { label: "业务完成", cls: "ok", cardCls: "detail-ok" };
+    return { label: "进度动态", cls: "info", cardCls: "detail" };
+}
+
+function noExeGroupReadableEntries(entries) {
+    const groups = [];
+    entries.forEach(function(entry) {
+        const summary = noExeFormatHumanSummary(entry);
+        const key = [entry.type, entry.scriptName, entry.endpointTitle, summary].join("|");
+        const prev = groups[groups.length - 1];
+        if (prev && prev.groupKey === key && Math.abs(prev.entry.time - entry.time) <= 120000) {
+            prev.count += 1;
+            prev.oldestTime = entry.time;
+            return;
+        }
+        groups.push({
+            groupKey: key,
+            entry: entry,
+            summary: summary,
+            count: 1,
+            oldestTime: entry.time
+        });
+    });
+    return groups;
+}
+
+function noExeGetFilteredLogEntries(options) {
+    const opts = options || {};
+    const filterKey = opts.filterKey !== undefined ? opts.filterKey : (noExeLogState.filter || "all");
+    const searchText = opts.searchText !== undefined ? opts.searchText : (noExeLogState.searchText || "");
+    const applyViewMode = opts.applyViewMode !== false;
+    const viewMode = opts.viewMode || noExeLogState.viewMode || "readable";
     return noExeLogState.entries.filter(function(entry) {
-        return noExeEntryMatchesLogFilter(entry, filterKey) && noExeEntryMatchesLogSearch(entry, searchText);
+        if (!noExeEntryMatchesLogFilter(entry, filterKey)) return false;
+        if (!noExeEntryMatchesLogSearch(entry, searchText)) return false;
+        if (applyViewMode && !noExeEntryMatchesViewMode(entry, viewMode)) return false;
+        return true;
     });
 }
 
@@ -1900,28 +2228,109 @@ function noExeGetFilteredActiveLogs() {
 }
 
 function noExeGetLogStatsForFilter(entries, activeList) {
-    if ((noExeLogState.filter || "all") === "all") {
-        return Object.assign({}, noExeLogState.stats, {
-            inFlight: noExeLogState.stats.inFlight || activeList.length
-        });
-    }
-
-    const stats = { total: activeList.length, success: 0, fail: 0, apiError: 0, inFlight: activeList.length, detail: 0 };
+    const stats = {
+        total: activeList.length,
+        success: 0,
+        fail: 0,
+        apiError: 0,
+        inFlight: activeList.length,
+        detail: 0,
+        detailError: 0,
+        problemCount: 0,
+        actionOk: 0
+    };
     entries.forEach(function(entry) {
         if (entry.type === "success") {
             stats.success += 1;
             stats.total += 1;
+            if (noExeIsWriteActionLog(entry)) stats.actionOk += 1;
         } else if (entry.type === "fail") {
             stats.fail += 1;
             stats.total += 1;
-        } else if (entry.type === "detail" || entry.type === "detail-error") {
+            stats.problemCount += 1;
+        } else if (entry.type === "detail") {
             stats.detail += 1;
+            if (/成功|完成|已提交|已确认|已更新/.test(String(entry.message || ""))) stats.actionOk += 1;
+        } else if (entry.type === "detail-error") {
+            stats.detail += 1;
+            stats.detailError += 1;
+            stats.problemCount += 1;
         } else {
             stats.apiError += 1;
             stats.total += 1;
+            stats.problemCount += 1;
         }
     });
     return stats;
+}
+
+function noExeRenderScriptOverview() {
+    const current = noExeLogState.filter || "all";
+    const activeAll = Object.values(noExeLogState.active);
+    const cards = NOEXE_LOG_SCRIPT_FILTERS.filter(function(item) {
+        return item.key !== "all";
+    }).map(function(item) {
+        const matchedEntries = noExeLogState.entries.filter(function(entry) {
+            return noExeEntryMatchesLogFilter(entry, item.key);
+        });
+        const runningCount = activeAll.filter(function(entry) {
+            return noExeEntryMatchesLogFilter(entry, item.key);
+        }).length;
+        const problemCount = matchedEntries.filter(noExeIsProblemLog).length;
+        const latestReadable = matchedEntries.find(function(entry) {
+            return noExeEntryMatchesViewMode(entry, "readable");
+        }) || matchedEntries[0] || null;
+
+        let badgeText = "暂无日志";
+        let badgeCls = "";
+        if (problemCount > 0) {
+            badgeText = `异常 ${problemCount}`;
+            badgeCls = "problem";
+        } else if (runningCount > 0) {
+            badgeText = `进行中 ${runningCount}`;
+            badgeCls = "running";
+        } else if (matchedEntries.length > 0) {
+            badgeText = "正常";
+            badgeCls = "ok";
+        }
+
+        const latestText = latestReadable ? noExeFormatHumanSummary(latestReadable) : "当前页面暂无运行记录";
+        const latestTime = latestReadable ? new Date(latestReadable.time).toLocaleTimeString() : "--:--:--";
+        const selectedCls = current === item.key ? "is-selected" : "";
+        const problemCardCls = problemCount > 0 ? "has-problem" : "";
+        const idleCls = !matchedEntries.length && !runningCount ? "is-idle" : "";
+
+        return `
+            <button class="noexe-overview-card ${selectedCls} ${problemCardCls} ${idleCls}" type="button" data-log-filter="${escapeNoExeAttr(item.key)}">
+                <div class="noexe-overview-top">
+                    <span class="noexe-overview-name">${escapeNoExe(item.label)}</span>
+                    <span class="noexe-overview-badge ${badgeCls}">${escapeNoExe(badgeText)}</span>
+                </div>
+                <div class="noexe-overview-latest" title="${escapeNoExeAttr(latestText)}">${escapeNoExe(latestText)}</div>
+                <div class="noexe-overview-foot">
+                    <span>记录 ${escapeNoExe(matchedEntries.length)} 条</span>
+                    <span>${escapeNoExe(latestTime)}</span>
+                </div>
+            </button>
+        `;
+    }).join("");
+    return `<div class="noexe-overview-grid">${cards}</div>`;
+}
+
+function noExeRenderViewModePills(allBaseEntries) {
+    const currentMode = noExeLogState.viewMode || "readable";
+    const readableCount = allBaseEntries.filter(function(entry) { return noExeEntryMatchesViewMode(entry, "readable"); }).length;
+    const errorCount = allBaseEntries.filter(noExeIsProblemLog).length;
+    const counts = {
+        readable: readableCount,
+        errors: errorCount,
+        all: allBaseEntries.length
+    };
+    return NOEXE_LOG_VIEW_MODES.map(function(item) {
+        const isActive = item.key === currentMode;
+        const dangerCls = item.key === "errors" ? "is-danger" : "";
+        return `<button class="noexe-log-pill ${dangerCls} ${isActive ? "is-active" : ""}" type="button" data-log-view="${escapeNoExeAttr(item.key)}">${escapeNoExe(item.label)} (${escapeNoExe(counts[item.key] || 0)})</button>`;
+    }).join("");
 }
 
 function noExeRenderLogFilters() {
@@ -1938,7 +2347,7 @@ function noExeRenderLogSearchBar() {
     const searchText = String(noExeLogState.searchText || "");
     return `
         <div class="noexe-log-search">
-            <input class="noexe-input" type="text" data-log-input="search" value="${escapeNoExeAttr(searchText)}" placeholder="搜索 SKU / 规格 / 关键词">
+            <input class="noexe-input" type="text" data-log-input="search" value="${escapeNoExeAttr(searchText)}" placeholder="搜索 SPU / SKU / 规格 / 报错关键词">
             <button class="noexe-btn secondary" type="button" data-log-action="clear-search"${searchText ? "" : " disabled"}>清空搜索</button>
         </div>
     `;
@@ -1946,81 +2355,120 @@ function noExeRenderLogSearchBar() {
 
 function noExeRenderLogPanel() {
     if (!noExeUiContext) return;
-    const allEntries = noExeGetFilteredLogEntries();
-    const entries = allEntries.slice(0, NOEXE_LOG_RENDER_LIMIT);
+    const baseEntries = noExeGetFilteredLogEntries({ applyViewMode: false });
+    const visibleEntries = noExeGetFilteredLogEntries({ applyViewMode: true });
+    const groupedEntries = (noExeLogState.viewMode || "readable") === "all"
+        ? visibleEntries.map(function(entry) { return { entry: entry, summary: noExeFormatHumanSummary(entry), count: 1, oldestTime: entry.time }; })
+        : noExeGroupReadableEntries(visibleEntries);
+    const renderedGroups = groupedEntries.slice(0, NOEXE_LOG_RENDER_LIMIT);
     const activeList = noExeGetFilteredActiveLogs();
-    const stats = noExeGetLogStatsForFilter(allEntries, activeList);
+    const stats = noExeGetLogStatsForFilter(baseEntries, activeList);
     const selectedFilter = noExeGetLogFilter(noExeLogState.filter || "all");
+    const viewModeObj = NOEXE_LOG_VIEW_MODES.find(function(item) { return item.key === (noExeLogState.viewMode || "readable"); }) || NOEXE_LOG_VIEW_MODES[0];
     const searchText = String(noExeLogState.searchText || "").trim();
-    const searchNote = searchText ? `；搜索词：${searchText}` : "";
-    const limitNote = allEntries.length > entries.length ? `当前只显示最近 ${entries.length}/${allEntries.length} 条，复制日志包含当前筛选全部日志。` : `当前显示 ${entries.length}/${allEntries.length} 条。`;
+    const searchNote = searchText ? ` · 搜索：${searchText}` : "";
+    const hiddenRoutineCount = Math.max(0, baseEntries.length - visibleEntries.length);
+    const limitNote = groupedEntries.length > renderedGroups.length
+        ? `仅展示最近 ${renderedGroups.length}/${groupedEntries.length} 组（共 ${visibleEntries.length} 条），复制可导出全部`
+        : `当前展示 ${renderedGroups.length} 组（${visibleEntries.length} 条）${hiddenRoutineCount ? `，已折叠 ${hiddenRoutineCount} 条常规查询请求` : ""}`;
     const content = noExeUiContext.root.querySelector(".noexe-log-content");
     if (!content) return;
 
     content.innerHTML = `
         <div class="noexe-head">
             <div>
-                <div class="noexe-title">运行日志</div>
-                <div class="noexe-subtitle">当前筛选：${escapeNoExe(selectedFilter.label)}${escapeNoExe(searchNote)}；请求成功只代表 TEMU 接口正常返回，不等于整批任务全部完成</div>
+                <div class="noexe-title">运行日志总览</div>
+                <div class="noexe-subtitle">${escapeNoExe(selectedFilter.label)} · ${escapeNoExe(viewModeObj.label)}${escapeNoExe(searchNote)}（点击下方脚本卡片可直接切换筛选）</div>
             </div>
             <button class="noexe-icon-btn" type="button" data-log-action="close">×</button>
         </div>
         <div class="noexe-body">
             <div class="noexe-stat-grid">
-                ${noExeRenderStat("处理数量", stats.total)}
-                ${noExeRenderStat("请求成功", stats.success)}
-                ${noExeRenderStat("业务失败", stats.fail)}
-                ${noExeRenderStat("接口异常", stats.apiError)}
-                ${noExeRenderStat("业务明细", stats.detail || 0)}
-                ${noExeRenderStat("进行中", stats.inFlight || activeList.length)}
+                ${noExeRenderStat("需关注问题", stats.problemCount, stats.problemCount > 0 ? "is-danger" : "", `业务异常 ${stats.detailError} · 失败 ${stats.fail} · 接口异常 ${stats.apiError}`)}
+                ${noExeRenderStat("进行中任务", stats.inFlight, stats.inFlight > 0 ? "is-active" : "", stats.inFlight > 0 ? "正在请求 TEMU 接口" : "当前空闲")}
+                ${noExeRenderStat("完成 / 业务动态", stats.detail + stats.actionOk, "is-success", `业务明细 ${stats.detail} · 写入成功 ${stats.actionOk}`)}
+                ${noExeRenderStat("底层接口请求", stats.total, "", `接口返回正常 ${stats.success} 次`)}
             </div>
-            <div class="noexe-toolbar">
-                ${noExeRenderLogFilters()}
-            </div>
-            <div class="noexe-toolbar">
+            ${noExeRenderScriptOverview()}
+            <div class="noexe-log-controls">
+                <div class="noexe-log-row">
+                    <div class="noexe-log-pills">
+                        ${noExeRenderViewModePills(baseEntries)}
+                    </div>
+                    <div class="noexe-log-pills">
+                        ${(noExeLogState.filter || "all") !== "all" ? `<button class="noexe-btn secondary" type="button" data-log-filter="all">查看全部脚本</button>` : ""}
+                        <button class="noexe-btn" type="button" data-log-action="copy">复制当前日志</button>
+                        <button class="noexe-btn secondary" type="button" data-log-action="clear">清空日志</button>
+                    </div>
+                </div>
                 ${noExeRenderLogSearchBar()}
+                <div class="noexe-note">${escapeNoExe(limitNote)}</div>
             </div>
-            <div class="noexe-toolbar">
-                <button class="noexe-btn" type="button" data-log-action="copy">复制当前筛选日志</button>
-                <button class="noexe-btn secondary" type="button" data-log-action="clear">清空日志</button>
-                <span class="noexe-note">${escapeNoExe(limitNote)} 请求成功=接口正常返回；业务失败=返回 success=false；接口异常=网络/HTTP/JSON 异常；业务明细=脚本控制台明细输出，尽量按控制台原内容保留。</span>
-            </div>
-            ${entries.length ? `<div class="noexe-log-list">${entries.map(noExeRenderLogEntry).join("")}</div>` : `<div class="noexe-empty">当前筛选还没有运行日志。</div>`}
+            ${renderedGroups.length ? `<div class="noexe-log-list">${renderedGroups.map(noExeRenderLogGroup).join("")}</div>` : `<div class="noexe-empty">${baseEntries.length ? "当前视图下没有匹配日志，可切换到「全部（含接口请求）」查看底层查询记录。" : "还没有运行日志。脚本执行后会自动显示在这里。"}</div>`}
         </div>
         <div class="noexe-footer">
-            <span class="noexe-status">最后更新：${escapeNoExe(new Date().toLocaleTimeString())}</span>
+            <span class="noexe-status">最后更新：${escapeNoExe(new Date().toLocaleTimeString())} · UI ${escapeNoExe(NOEXE_UI_VERSION)}</span>
             <button class="noexe-btn secondary" type="button" data-log-action="close">关闭</button>
         </div>
     `;
 }
-function noExeRenderStat(label, value) {
+
+function noExeRenderStat(label, value, extraClass, subText) {
     return `
-        <div class="noexe-stat">
+        <div class="noexe-stat ${extraClass || ""}">
             <div class="noexe-stat-label">${escapeNoExe(label)}</div>
             <div class="noexe-stat-value">${escapeNoExe(value)}</div>
+            ${subText ? `<div class="noexe-stat-sub">${escapeNoExe(subText)}</div>` : ""}
         </div>
     `;
 }
 
-function noExeRenderLogEntry(entry) {
-    const label = entry.type === "success" ? "请求成功" : entry.type === "fail" ? "业务失败" : entry.type === "detail" ? "业务明细" : entry.type === "detail-error" ? "业务异常" : "接口异常";
-    const message = noExeShortLogMessage(entry.message);
+function noExeRenderLogGroup(group) {
+    const entry = group.entry;
+    const tag = noExeLogTagMeta(entry);
+    const scriptLabel = noExeGetScriptShortLabel(entry.scriptName);
+    const timeText = new Date(entry.time).toLocaleTimeString();
+    const durationText = entry.duration ? ` · ${entry.duration}ms` : "";
+    const rawMessage = noExeShortLogMessage(entry.message);
+    const showDetails = Boolean((entry.endpoint && entry.endpoint !== "业务明细") || entry.source || (rawMessage && rawMessage !== group.summary));
+    const actionTitle = entry.endpointTitle && entry.endpointTitle !== "业务明细" ? entry.endpointTitle : "";
+    const repeatBadge = group.count > 1 ? `<span class="noexe-tag repeat">连续 ${escapeNoExe(group.count)} 次</span>` : "";
+
     return `
-        <div class="noexe-log-item ${escapeNoExeAttr(entry.type)}">
-            <div class="noexe-log-line">
-                <span>${escapeNoExe(label)} · ${escapeNoExe(entry.endpointTitle || entry.endpoint)} · ${escapeNoExe(entry.scriptName)}</span>
-                <span>${escapeNoExe(new Date(entry.time).toLocaleTimeString())} / ${escapeNoExe(entry.duration)}ms</span>
+        <div class="noexe-log-item ${escapeNoExeAttr(tag.cardCls)}">
+            <div class="noexe-log-head">
+                <div class="noexe-log-badges">
+                    <span class="noexe-tag ${escapeNoExeAttr(tag.cls)}">${escapeNoExe(tag.label)}</span>
+                    <span class="noexe-tag script">${escapeNoExe(scriptLabel)}</span>
+                    ${repeatBadge}
+                    ${actionTitle ? `<span class="noexe-log-action-title">${escapeNoExe(actionTitle)}</span>` : ""}
+                </div>
+                <span class="noexe-log-time">${escapeNoExe(timeText)}${escapeNoExe(durationText)}</span>
             </div>
-            <div class="noexe-log-meta">${escapeNoExe(entry.endpoint)}${entry.source ? ` · ${escapeNoExe(entry.source)}` : ""}</div>
-            ${message ? `<div class="noexe-log-message">${escapeNoExe(message)}</div>` : ""}
+            <div class="noexe-log-summary">${escapeNoExe(group.summary)}</div>
+            ${showDetails ? `
+                <details class="noexe-log-details">
+                    <summary>查看技术明细（接口路径 / 原始消息）</summary>
+                    <div class="noexe-log-meta">脚本：${escapeNoExe(entry.scriptName || "未知")} · 接口：${escapeNoExe(entry.endpoint || "无")}${entry.source ? ` · 来源：${escapeNoExe(entry.source)}` : ""}</div>
+                    ${rawMessage ? `<div class="noexe-log-message">${escapeNoExe(rawMessage)}</div>` : ""}
+                </details>
+            ` : ""}
         </div>
     `;
 }
 
 function noExeHandleLogClick(event) {
+    const viewButton = event.target.closest("[data-log-view]");
+    if (viewButton) {
+        noExeLogState.viewMode = viewButton.dataset.logView || "readable";
+        noExeRenderLogPanel();
+        return;
+    }
+
     const filterButton = event.target.closest("[data-log-filter]");
     if (filterButton) {
-        noExeLogState.filter = filterButton.dataset.logFilter || "all";
+        const nextFilter = filterButton.dataset.logFilter || "all";
+        noExeLogState.filter = (nextFilter !== "all" && noExeLogState.filter === nextFilter) ? "all" : nextFilter;
         noExeRenderLogPanel();
         return;
     }
@@ -2039,7 +2487,7 @@ function noExeHandleLogClick(event) {
         return;
     }
     if (action === "clear") {
-        noExeLogState.stats = { total: 0, success: 0, fail: 0, apiError: 0, inFlight: 0, detail: 0 };
+        noExeLogState.stats = { total: 0, success: 0, fail: 0, apiError: 0, inFlight: 0, detail: 0, detailError: 0 };
         noExeLogState.active = {};
         noExeLogState.entries = [];
         noExeUpdateLogBadge();
@@ -2050,20 +2498,29 @@ function noExeHandleLogClick(event) {
 function noExeHandleLogInput(event) {
     const input = event.target.closest("[data-log-input='search']");
     if (!input) return;
+    const pos = input.selectionStart;
     noExeLogState.searchText = input.value || "";
     noExeRenderLogPanel();
+    const nextInput = noExeUiContext && noExeUiContext.root && noExeUiContext.root.querySelector("[data-log-input='search']");
+    if (nextInput) {
+        nextInput.focus();
+        if (typeof pos === "number") nextInput.setSelectionRange(pos, pos);
+    }
 }
 
 function noExeBuildLogText() {
-    const entries = noExeGetFilteredLogEntries();
+    const entries = noExeGetFilteredLogEntries({ applyViewMode: true });
+    const baseEntries = noExeGetFilteredLogEntries({ applyViewMode: false });
     const activeList = noExeGetFilteredActiveLogs();
-    const stats = noExeGetLogStatsForFilter(entries, activeList);
+    const stats = noExeGetLogStatsForFilter(baseEntries, activeList);
     const selectedFilter = noExeGetLogFilter(noExeLogState.filter || "all");
+    const viewModeObj = NOEXE_LOG_VIEW_MODES.find(function(item) { return item.key === (noExeLogState.viewMode || "readable"); }) || NOEXE_LOG_VIEW_MODES[0];
     const searchText = String(noExeLogState.searchText || "").trim();
-    const header = `筛选:${selectedFilter.label}${searchText ? ` 搜索:${searchText}` : ""} 处理数量:${stats.total} 请求成功:${stats.success} 业务失败:${stats.fail} 接口异常:${stats.apiError} 业务明细:${stats.detail || 0} 进行中:${stats.inFlight}`;
+    const header = `筛选:${selectedFilter.label} 视图:${viewModeObj.label}${searchText ? ` 搜索:${searchText}` : ""} 问题:${stats.problemCount} 进行中:${stats.inFlight} 业务明细:${stats.detail} 接口请求:${stats.total} 成功:${stats.success} 失败:${stats.fail} 异常:${stats.apiError}`;
     const lines = entries.map(function(entry) {
-        const label = entry.type === "success" ? "请求成功" : entry.type === "fail" ? "业务失败" : entry.type === "detail" ? "业务明细" : entry.type === "detail-error" ? "业务异常" : "接口异常";
-        return `[${new Date(entry.time).toLocaleString()}] [${label}] [${entry.scriptName}] [${entry.endpointTitle || entry.endpoint}] ${entry.endpoint} ${entry.duration}ms ${entry.message || ""}`;
+        const tag = noExeLogTagMeta(entry);
+        const summary = noExeFormatHumanSummary(entry);
+        return `[${new Date(entry.time).toLocaleString()}] [${tag.label}] [${noExeGetScriptShortLabel(entry.scriptName)}] ${summary} | 原始:${entry.endpoint} ${entry.duration}ms ${entry.message || ""}`;
     });
     return [header].concat(lines).join("\n");
 }
@@ -2071,9 +2528,9 @@ function noExeUpdateLogBadge() {
     if (!noExeUiContext || !noExeUiContext.root) return;
     const button = noExeUiContext.root.querySelector(".noexe-log-fab");
     if (!button) return;
-    const badCount = noExeLogState.stats.fail + noExeLogState.stats.apiError;
-    const inFlight = noExeLogState.stats.inFlight;
-    button.textContent = badCount ? `运行日志 ${badCount}` : inFlight ? `运行日志 · ${inFlight}` : "运行日志";
+    const badCount = (noExeLogState.stats.fail || 0) + (noExeLogState.stats.apiError || 0) + (noExeLogState.stats.detailError || 0);
+    const inFlight = noExeLogState.stats.inFlight || 0;
+    button.textContent = badCount ? `运行日志 · 异常 ${badCount}` : inFlight ? `运行日志 · 运行中 ${inFlight}` : "运行日志";
     button.classList.toggle("has-error", badCount > 0);
 }
 
