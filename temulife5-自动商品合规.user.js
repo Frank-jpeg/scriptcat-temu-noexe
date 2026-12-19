@@ -11,7 +11,7 @@
 // @run-at       document-idle
 // @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temulife5-%E8%87%AA%E5%8A%A8%E5%95%86%E5%93%81%E5%90%88%E8%A7%84.user.js
 // @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temulife5-%E8%87%AA%E5%8A%A8%E5%95%86%E5%93%81%E5%90%88%E8%A7%84.user.js
-// @version      2026.1028.1
+// @version      2026.1219.1
 // ==/UserScript==
 
 const AUTO_COMPLIANCE_CONFIG_KEY = "goldabcd_noexe_auto_compliance_config_v1";
@@ -490,25 +490,30 @@ async function postTemu(url, data) {
     }
 
     try {
-        const res = await fetch(url, {
-            method: "POST",
-            credentials: "include",
-            headers: {
-                accept: "*/*",
-                "content-type": "application/json",
-                mallid: window.mallId || getCurrentMallId() || ""
-            },
-            body: JSON.stringify(data || {})
+        // 佳同等扩展可能改写页面 fetch，ScriptCat 沙盒调用会触发 Illegal invocation。直接用同源 XHR，避免失败后换通道重发。
+        const mallid = String(window.mallId || getCurrentMallId() || "");
+        const res = await new Promise(function(resolve, reject) {
+            const xhr = new XMLHttpRequest();
+            xhr.open("POST", url, true);
+            xhr.withCredentials = true;
+            xhr.setRequestHeader("accept", "*/*");
+            xhr.setRequestHeader("content-type", "application/json");
+            xhr.setRequestHeader("mallid", mallid);
+            xhr.onload = function() { resolve(xhr); };
+            xhr.onerror = function() { reject(new Error("网络请求失败")); };
+            xhr.onabort = function() { reject(new Error("请求已中断")); };
+            xhr.ontimeout = function() { reject(new Error("请求超时")); };
+            xhr.send(JSON.stringify(data || {}));
         });
         let result;
         try {
-            result = await res.json();
+            result = JSON.parse(res.responseText);
         } catch (e) {
             finishLog("error", autoComplianceEndpointTitle(url) + "；HTTP " + res.status + "；响应 JSON 解析失败：" + e.message);
             throw new Error("TEMU接口响应不是JSON：" + url + " HTTP " + res.status);
         }
         const message = autoComplianceLogMessageFor(url, res.status, data, result, "");
-        if (!res.ok) {
+        if (res.status < 200 || res.status >= 300) {
             finishLog("error", message);
         } else if (result && result.success === false) {
             finishLog("fail", message || "接口返回 success=false");
@@ -724,7 +729,8 @@ function isEmptyPlainObject(obj) {
         userInfoData = await postTemu("https://agentseller.temu.com/api/seller/auth/userInfo", {});
     } catch (e) {
         autoComplianceBusinessLog(AUTO_COMPLIANCE_TASK_NAME, "获取店铺列表失败", e);
-        showAutoComplianceSetupPanel("获取店铺列表失败，请确认已登录 TEMU 商家后台。", mallId, "", config);
+        const errReason = e && e.message ? "（" + e.message + "）" : "";
+        showAutoComplianceSetupPanel("获取店铺列表失败，请确认已登录 TEMU 商家后台。" + errReason, mallId, "", config);
         return;
     }
     if (!userInfoData.success) {

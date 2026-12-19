@@ -11,7 +11,7 @@
 // @run-at       document-idle
 // @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temulife6-%E8%87%AA%E5%8A%A8%E5%AE%9E%E6%8B%8D%E5%9B%BE.user.js
 // @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temulife6-%E8%87%AA%E5%8A%A8%E5%AE%9E%E6%8B%8D%E5%9B%BE.user.js
-// @version      2026.0919.1
+// @version      2026.1219.1
 // ==/UserScript==
 
 const AUTO_REAL_PHOTO_CONFIG_KEY = "goldabcd_noexe_auto_real_photo_config_v1";
@@ -491,25 +491,29 @@ async function postAutoRealPhotoTemu(url, data, requestMallId) {
     }
 
     try {
-        const res = await fetch(url, {
-            method: "POST",
-            credentials: "include",
-            headers: {
-                accept: "*/*",
-                "content-type": "application/json",
-                mallid: mallId
-            },
-            body: JSON.stringify(data || {})
+        // 佳同等扩展可能改写页面 fetch，ScriptCat 沙盒调用会触发 Illegal invocation。直接用同源 XHR，避免失败后换通道重发。
+        const res = await new Promise(function(resolve, reject) {
+            const xhr = new XMLHttpRequest();
+            xhr.open("POST", url, true);
+            xhr.withCredentials = true;
+            xhr.setRequestHeader("accept", "*/*");
+            xhr.setRequestHeader("content-type", "application/json");
+            xhr.setRequestHeader("mallid", mallId);
+            xhr.onload = function() { resolve(xhr); };
+            xhr.onerror = function() { reject(new Error("网络请求失败")); };
+            xhr.onabort = function() { reject(new Error("请求已中断")); };
+            xhr.ontimeout = function() { reject(new Error("请求超时")); };
+            xhr.send(JSON.stringify(data || {}));
         });
         let result;
         try {
-            result = await res.json();
+            result = JSON.parse(res.responseText);
         } catch (e) {
             finishLog("error", autoRealPhotoEndpointTitle(url) + "；店铺=" + mallId + "；HTTP " + res.status + "；响应 JSON 解析失败：" + e.message);
             throw new Error("TEMU接口响应不是JSON：" + url + " HTTP " + res.status);
         }
         const message = autoRealPhotoLogMessageFor(url, res.status, data, result, mallId, "");
-        if (!res.ok) {
+        if (res.status < 200 || res.status >= 300) {
             finishLog("error", message);
         } else if (result && result.success === false) {
             finishLog("fail", message || "接口返回 success=false");
@@ -806,7 +810,8 @@ function getAutoRealPhotoFailureDetail(data) {
         userInfoData = await postAutoRealPhotoTemu("https://agentseller.temu.com/api/seller/auth/userInfo", {}, pageMallId);
     } catch (e) {
         autoRealPhotoBusinessLog(AUTO_REAL_PHOTO_TASK_NAME, "获取店铺列表失败", e);
-        showAutoRealPhotoSetupButton("获取店铺列表失败，请确认已登录 TEMU 商家后台。", pageMallId, "", config);
+        const errReason = e && e.message ? "（" + e.message + "）" : "";
+        showAutoRealPhotoSetupButton("获取店铺列表失败，请确认已登录 TEMU 商家后台。" + errReason, pageMallId, "", config);
         return;
     }
     if (!userInfoData || !userInfoData.success) {
