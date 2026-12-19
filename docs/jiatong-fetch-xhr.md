@@ -48,7 +48,7 @@ node --test tests/lifecycle-xhr.test.cjs
 
 以下脚本同时使用了 `@grant GM_*` 和裸 `fetch(...)`；在装有佳同跨境插件的浏览器里若出现 `Illegal invocation` 或接口异常，按同一方案改用同源 `XMLHttpRequest` 即可：
 
-- `合规中心-实拍图-自改版.user.js`（`2026.0731.1`，2 处 `fetch`）
+- `archive/合规中心-实拍图-自改版.user.js`（`2026.0731.2`，已归档日常不用，2 处 `fetch`）
 - `TEMU单店巡查脚本.user.js`（`1.9.28`，2 处 `fetch`）
 
 ## 5. 回归验证

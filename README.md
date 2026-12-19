@@ -23,9 +23,6 @@ TEMU ScriptCat 自改版脚本，去掉本地下载器依赖，并支持 GitHub 
 - TEMU单店巡查脚本: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/TEMU%E5%8D%95%E5%BA%97%E5%B7%A1%E6%9F%A5%E8%84%9A%E6%9C%AC.user.js
 - 商品主图视频批量更新: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%BB%E5%9B%BE%E8%A7%86%E9%A2%91%E6%89%B9%E9%87%8F%E6%9B%B4%E6%96%B0.user.js
 - Temu 销售管理备货计算: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/Temu%E9%94%80%E5%94%AE%E7%AE%A1%E7%90%86%E5%A4%87%E8%B4%A7%E8%AE%A1%E7%AE%97.user.js
-- 合规中心-实拍图-自改版: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%90%88%E8%A7%84%E4%B8%AD%E5%BF%83-%E5%AE%9E%E6%8B%8D%E5%9B%BE-%E8%87%AA%E6%94%B9%E7%89%88.user.js
-- TEMU实拍图直传-自改版批量版: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu%E5%AE%9E%E6%8B%8D%E5%9B%BE%E7%9B%B4%E4%BC%A0%E8%87%AA%E6%94%B9%E7%89%88%E6%89%B9%E9%87%8F%E7%89%88.user.js
-  - 说明文档：[TEMU实拍图直传-自改版批量版-说明.md](TEMU%E5%AE%9E%E6%8B%8D%E5%9B%BE%E7%9B%B4%E4%BC%A0-%E8%87%AA%E6%94%B9%E7%89%88%E6%89%B9%E9%87%8F%E7%89%88-%E8%AF%B4%E6%98%8E.md)（与「合规中心-实拍图-自改版」的区别、接口协议、未验证项）
 - 商品上架全托版自改版: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
   - 说明文档：[商品上架全托版自改版-说明.md](%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88-%E8%AF%B4%E6%98%8E.md)（模板与配图、草稿核验、重复跳过和 CSV 时间怎么看）；[构建与维护](docs/listing-maintenance.md)。当前 v1.7.22：放开 SKU 主图编号上限，同批最多 2 款 × 每款 6 图，商品写请求逐款执行；正式上架自动带商品合规声明，不展示设置或勾选框；按店铺记住草稿／正式上架选择，刷新不自动运行，上架与失败重跑仍须确认；进度区保存最近 30 次表格、图片目录名、操作时间与结果，可下载 TXT。
 
@@ -170,9 +167,14 @@ ScriptCat 靠比较 `@version` 大小决定是否更新。若把日期式改成�
 
 自动实拍图只扫描并在提交前复查状态 `1`（待传图）；状态 `4`（图中标签有异常）不会进入队列。目标商品还必须可编辑、有 SKU，并且“制造商信息”状态为 `3`（已完成）。模板与目标按 TEMU `cat_id` 匹配，模板 `label_image_list` 中 `position=1/2` 的全部图片会复制到目标商品的全部 SKU。
 
-### 合规中心实拍图工具
+### 已归档实拍图脚本（日常不用）
 
-以下对应 `合规中心-实拍图-自改版.user.js`，与生命周期 6 的自动模板流程分开。该工具不依赖 `127.0.0.1:3000`，也不需要手写 JSON。
+日常自动实拍图只使用上方的 **生命周期 6（`temulife6-自动实拍图.user.js`）**。以下两个手动点名补图脚本已移入 `archive/` 归档，避免误装：
+
+- `archive/合规中心-实拍图-自改版.user.js`（`@name` 已改为 `【已归档】合规中心-实拍图-自改版`）
+- `archive/temu实拍图直传自改版批量版.user.js`（`@name` 已改为 `【已归档】TEMU实拍图直传-自改版批量版`，说明见 [archive/TEMU实拍图直传-自改版批量版-说明.md](archive/TEMU%E5%AE%9E%E6%8B%8D%E5%9B%BE%E7%9B%B4%E4%BC%A0-%E8%87%AA%E6%94%B9%E7%89%88%E6%89%B9%E9%87%8F%E7%89%88-%E8%AF%B4%E6%98%8E.md)）
+
+以下为原 `archive/合规中心-实拍图-自改版.user.js` 说明（与生命周期 6 的自动模板流程分开）：该工具不依赖 `127.0.0.1:3000`，也不需要手写 JSON。
 
 打开 TEMU 实拍图页面后点左侧橙色“实拍图”抽屉按钮，选择图片来源，再在“目标SPU”里一行一个粘贴要提交的 SPU，最后点“提交这些SPU”。
 

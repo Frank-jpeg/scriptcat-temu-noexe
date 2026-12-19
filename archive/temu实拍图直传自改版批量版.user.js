@@ -1,13 +1,13 @@
 // ==UserScript==
-// @name         TEMU实拍图直传-自改版批量版
+// @name         【已归档】TEMU实拍图直传-自改版批量版
 // @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
-// @version      1.2.0
+// @version      1.2.1
 // @description  按指定 SPU 清单批量套用实拍图标签图。直接调 TEMU 接口，图片只上传一次，一次提交 50 个 SPU，无需逐个处理。
 // @match        https://agentseller.temu.com/*
 // @run-at       document-idle
 // @grant        none
-// @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu%E5%AE%9E%E6%8B%8D%E5%9B%BE%E7%9B%B4%E4%BC%A0%E8%87%AA%E6%94%B9%E7%89%88%E6%89%B9%E9%87%8F%E7%89%88.user.js
-// @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu%E5%AE%9E%E6%8B%8D%E5%9B%BE%E7%9B%B4%E4%BC%A0%E8%87%AA%E6%94%B9%E7%89%88%E6%89%B9%E9%87%8F%E7%89%88.user.js
+// @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/archive/temu%E5%AE%9E%E6%8B%8D%E5%9B%BE%E7%9B%B4%E4%BC%A0%E8%87%AA%E6%94%B9%E7%89%88%E6%89%B9%E9%87%8F%E7%89%88.user.js
+// @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/archive/temu%E5%AE%9E%E6%8B%8D%E5%9B%BE%E7%9B%B4%E4%BC%A0%E8%87%AA%E6%94%B9%E7%89%88%E6%89%B9%E9%87%8F%E7%89%88.user.js
 // ==/UserScript==
 
 /* ============================================================
@@ -551,6 +551,6 @@
   setInterval(apply, 900);
   apply();
 
-  log('脚本已就绪 v1.2.0');
+  log('脚本已就绪 v1.2.1');
   refresh();
 })();
