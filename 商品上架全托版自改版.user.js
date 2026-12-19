@@ -1,12 +1,12 @@
 // ==UserScript==
-// @name         商品上架全托版自改版 v1.7.21
+// @name         商品上架全托版自改版 v1.7.22
 // @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
 // @description  上架商品（全托管）；断点续传、可续跑失败项；表格/图片/模板在浏览器内处理，不依赖杨总下载器
 // @author       TonyTonyYang（改造：去除下载器依赖 + 续传）
 // @match        https://agentseller.temu.com/goods/list*
 // @match        https://agentseller.temu.com/goods/edit*
 // @grant        none
-// @version      1.7.21
+// @version      1.7.22
 // @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // ==/UserScript==
@@ -384,7 +384,7 @@ function buildConfirmed(row, note) {
 }
 
     // 由 build.py 注入，与脚本头 @version 保持一致。
-    const SCRIPT_VERSION = '1.7.21';
+    const SCRIPT_VERSION = '1.7.22';
     // ===== 图片规则 / SKU 配置：统一给界面与执行前校验使用 =====
     function listingSkus(productModel) {
         const skcs = productModel && productModel.model && productModel.model.productSkcReqs;
@@ -474,12 +474,11 @@ function buildConfirmed(row, note) {
             errors.push('SKU 设置与模板不一致，请重新选择模板');
             return errors;
         }
-        const maxSeq = Math.max.apply(null, [0].concat(l, d, m));
         s.skus.forEach((v, i) => {
             const label = 'SKU ' + (i + 1) + '（' + listingSkuName(p, i) + '）';
             const n = Number(v.image);
-            if (!Number.isInteger(n) || n < 1 || n > maxSeq)
-                errors.push(label + '：请选择第 01～' + String(maxSeq).padStart(2, '0') + ' 张之间的图片');
+            if (!/^\d+$/.test(String(v.image).trim()) || !Number.isSafeInteger(n) || n < 1)
+                errors.push(label + '：主图编号请填正整数');
             if (!/^\d+(?:\.\d{1,2})?$/.test(String(v.price).trim()) || !Number.isFinite(Number(v.price)) || Number(v.price) <= 0)
                 errors.push(label + '：价格请填大于 0 的金额，最多两位小数');
         });
@@ -2574,7 +2573,6 @@ async function captureTemplate(productId, name) {
             const carouselSeq = seqList(rundata.inputCarouselSeq && rundata.inputCarouselSeq.value);
             const detailSeq = seqList(rundata.inputDetailSeq && rundata.inputDetailSeq.value);
             const materialSeq = seqList(rundata.inputMaterialSeq && rundata.inputMaterialSeq.value);
-            const maxImageSeq = Math.max.apply(null, [0].concat(carouselSeq, detailSeq, materialSeq));
             const settingsErrors = listingSettingsErrors(rundata.productModel, listingSettingsFromModel(Object.assign({}, rundata.productModel, {
                 inputLBTImages: (rundata.inputCarouselSeq || {}).value, inputXQTImages: (rundata.inputDetailSeq || {}).value,
                 inputMaterialImage: (rundata.inputMaterialSeq || {}).value,
@@ -2600,7 +2598,7 @@ async function captureTemplate(productId, name) {
                 fail("SKU 价格个数和模板里的 SKU 个数对不上（模板 " + rundata.productModel.model.productSkcReqs[0].productSkuReqs.length + " 个，填了 " + skuPriceArr.length + " 个）");
                 return await finish();
             }
-            if (skuImageIndexArr.some(x => Number(x) > maxImageSeq || Number(x) < 1)) { fail("SKU 主图序号超出了图片范围（当前用到第 " + maxImageSeq + " 张）"); return await finish(); }
+            if (skuImageIndexArr.some(x => !/^\d+$/.test(x) || !Number.isSafeInteger(Number(x)) || Number(x) < 1)) { fail("SKU 主图序号必须为正整数"); return await finish(); }
 
             const catId = getCatIdFromModel(rundata.productModel.model);
             if (catId < 1) { fail("模板里的分类信息不完整，重新存一次模板"); return await finish(); }
