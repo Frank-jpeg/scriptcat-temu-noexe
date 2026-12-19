@@ -4,7 +4,7 @@
 // @description  提交核价（自改版，无需下载器EXE，带可视化配置、接口日志和业务明细）
 // @author       TonyTonyYang
 // @match        https://agentseller.temu.com/newon/product-select*
-// @version      2026.1219.4
+// @version      2026.1219.5
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_registerMenuCommand
@@ -15,7 +15,7 @@
 
 const NOEXE_STORAGE_KEY = "goldabcd_noexe_config_v1";
 const NOEXE_STORAGE_BACKUP_KEY = "goldabcd_noexe_config_v1_local_backup";
-const NOEXE_UI_VERSION = "2026.1219.4";
+const NOEXE_UI_VERSION = "2026.1219.5";
 const NOEXE_DEFAULT_CONFIG = {
     "version": 1,
     "malls": [],
@@ -347,50 +347,57 @@ function ensureNoExeConfigButton() {
                 min-width: 356px;
                 width: max-content;
                 max-width: calc(100vw - 16px);
-                background: rgba(255, 255, 255, 0.96);
-                backdrop-filter: blur(8px);
-                border: 1px solid #e5e7eb;
+                background: transparent;
+                border: 0;
                 border-radius: 12px;
-                box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
+                box-shadow: none;
                 font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, "Microsoft YaHei", sans-serif;
                 color: #111827;
                 user-select: none;
+                pointer-events: none;
             }
             .noexe-dock[data-collapsed="true"] {
-                min-width: auto;
                 border-radius: 10px;
-                box-shadow: 0 6px 20px rgba(15, 23, 42, 0.14);
-            }
-            .noexe-dock.is-dragging {
-                box-shadow: 0 14px 34px rgba(15, 23, 42, 0.24);
             }
             .noexe-dock-header {
                 display: flex;
                 align-items: center;
-                gap: 6px;
-                padding: 7px 8px;
+                gap: 7px;
+                padding: 8px 8px 2px;
+                background: transparent;
+                border-radius: 10px;
                 cursor: grab;
                 touch-action: none;
                 white-space: nowrap;
+                pointer-events: auto;
+                transition: background-color .12s ease;
+            }
+            .noexe-dock[data-collapsed="true"] .noexe-dock-header {
+                padding: 8px;
             }
             .noexe-dock.is-dragging .noexe-dock-header {
                 cursor: grabbing;
-            }
-            .noexe-dock[data-collapsed="false"] .noexe-dock-header {
-                border-bottom: 1px solid #f1f5f9;
+                background: rgba(255, 255, 255, 0.38);
+                backdrop-filter: blur(4px);
             }
             .noexe-dock-brand {
                 display: inline-flex;
                 align-items: center;
                 gap: 4px;
                 margin-right: auto;
-                padding-right: 4px;
+                padding: 4px 8px;
+                border-radius: 7px;
+                background: rgba(255, 255, 255, 0.72);
+                backdrop-filter: blur(6px);
+                border: 1px solid rgba(15, 23, 42, 0.1);
+                box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
                 font-size: 13px;
                 font-weight: 700;
                 color: #1f2937;
+                flex-shrink: 0;
             }
             .noexe-dock-grip {
-                color: #9ca3af;
+                color: #6b7280;
                 font-size: 13px;
                 letter-spacing: -1px;
                 line-height: 1;
@@ -408,6 +415,7 @@ function ensureNoExeConfigButton() {
                 font-size: 11px;
                 font-weight: 700;
                 line-height: 1;
+                font-variant-numeric: tabular-nums;
             }
             .noexe-dock-count[hidden] { display: none; }
             .noexe-fab,
@@ -419,6 +427,7 @@ function ensureNoExeConfigButton() {
                 font: 600 12px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, "Microsoft YaHei", sans-serif;
                 cursor: pointer;
                 white-space: nowrap;
+                flex-shrink: 0;
                 transition: filter .12s ease, background-color .12s ease;
             }
             .noexe-fab:hover,
@@ -429,32 +438,74 @@ function ensureNoExeConfigButton() {
             .noexe-fab {
                 background: #ff6a00;
                 color: #fff;
+                box-shadow: 0 2px 6px rgba(15, 23, 42, 0.14);
             }
             .noexe-log-fab {
+                position: relative;
                 background: #111827;
                 color: #fff;
+                box-shadow: 0 2px 6px rgba(15, 23, 42, 0.14);
             }
             .noexe-log-fab.has-error {
                 background: #b91c1c;
             }
+            .noexe-log-badge {
+                position: absolute;
+                top: -7px;
+                right: -6px;
+                min-width: 16px;
+                height: 16px;
+                padding: 0 4px;
+                box-sizing: border-box;
+                border-radius: 999px;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                font-size: 10px;
+                font-weight: 700;
+                line-height: 1;
+                font-variant-numeric: tabular-nums;
+                pointer-events: none;
+                border: 1.5px solid #fff;
+                box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
+                z-index: 2;
+            }
+            .noexe-log-badge.is-running {
+                background: #2563eb;
+                color: #fff;
+            }
+            .noexe-log-badge.is-error {
+                background: #dc2626;
+                color: #fff;
+            }
             .noexe-dock-toggle {
-                background: #f3f4f6;
+                background: rgba(255, 255, 255, 0.78);
+                backdrop-filter: blur(6px);
                 color: #374151;
-                border: 1px solid #e5e7eb;
+                border: 1px solid rgba(15, 23, 42, 0.12);
+                box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
             }
             .noexe-dock-body {
                 position: relative;
                 padding: 8px;
                 min-height: 36px;
+                background: transparent;
+                pointer-events: none;
             }
             .noexe-dock[data-collapsed="true"] .noexe-dock-body {
                 display: none;
             }
             .noexe-dock-empty {
                 font-size: 12px;
-                color: #9ca3af;
+                color: #6b7280;
                 text-align: center;
                 line-height: 20px;
+                padding: 6px 10px;
+                border-radius: 7px;
+                background: rgba(255, 255, 255, 0.76);
+                backdrop-filter: blur(6px);
+                border: 1px solid rgba(15, 23, 42, 0.08);
+                pointer-events: auto;
             }
             .noexe-dock-empty[hidden] { display: none; }
             .noexe-mask {
@@ -1386,7 +1437,7 @@ function ensureNoExeConfigButton() {
                     <span class="noexe-dock-count" hidden>0</span>
                 </span>
                 <button class="noexe-fab" type="button">修改配置</button>
-                <button class="noexe-log-fab" type="button">运行日志</button>
+                <button class="noexe-log-fab" type="button" title="查看运行日志"><span class="noexe-log-fab-label">运行日志</span><span class="noexe-log-badge" hidden></span></button>
                 <button class="noexe-dock-toggle" type="button" aria-expanded="true" title="收起/展开脚本按钮">收起 ▴</button>
             </div>
             <div class="noexe-dock-body">
@@ -1651,7 +1702,7 @@ function noExeApplyLightButtonStyle(button, collapsed, left, top, width) {
     button.style.setProperty("text-overflow", "ellipsis", "important");
     button.style.setProperty("cursor", "pointer", "important");
     button.style.setProperty("z-index", "2147483642", "important");
-    button.style.setProperty("box-shadow", "0 1px 2px rgba(15, 23, 42, 0.05)", "important");
+    button.style.setProperty("box-shadow", "0 2px 6px rgba(15, 23, 42, 0.10)", "important");
 }
 
 function noExeApplyLightPanelStyle(panel, pos) {
@@ -1700,7 +1751,7 @@ function noExeApplyShadowDockStyle(item, collapsed, left, top, width, panelPos, 
             "text-overflow:ellipsis!important;",
             "cursor:pointer!important;",
             "z-index:2147483642!important;",
-            "box-shadow:0 1px 2px rgba(15,23,42,.05)!important;",
+            "box-shadow:0 2px 6px rgba(15,23,42,.10)!important;",
             "}"
         ].join("");
 
@@ -3909,11 +3960,24 @@ function noExeUpdateLogBadge() {
     if (!noExeUiContext || !noExeUiContext.root) return;
     const button = noExeUiContext.root.querySelector(".noexe-log-fab");
     if (!button) return;
+    const badge = button.querySelector(".noexe-log-badge");
     const badCount = (noExeLogState.stats.fail || 0) + (noExeLogState.stats.apiError || 0) + (noExeLogState.stats.detailError || 0);
     const inFlight = noExeLogState.stats.inFlight || 0;
-    button.textContent = badCount ? `运行日志 · 异常 ${badCount}` : inFlight ? `运行日志 · 运行中 ${inFlight}` : "运行日志";
     button.classList.toggle("has-error", badCount > 0);
-    noExeScheduleDockSync();
+    if (badCount > 0) {
+        button.title = inFlight ? `运行日志 · 异常 ${badCount} · 运行中 ${inFlight}` : `运行日志 · 异常 ${badCount}`;
+    } else if (inFlight > 0) {
+        button.title = `运行日志 · 运行中 ${inFlight}`;
+    } else {
+        button.title = "查看运行日志";
+    }
+    if (badge) {
+        const count = badCount > 0 ? badCount : inFlight;
+        badge.textContent = count > 99 ? "99+" : (count > 0 ? String(count) : "");
+        badge.hidden = count <= 0;
+        badge.classList.toggle("is-error", badCount > 0);
+        badge.classList.toggle("is-running", badCount <= 0 && inFlight > 0);
+    }
 }
 
 function noExeResultMessage(data) {
