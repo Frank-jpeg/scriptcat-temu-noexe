@@ -4,7 +4,7 @@
 // @description  提交核价（自改版，无需下载器EXE，带可视化配置、接口日志和业务明细）
 // @author       TonyTonyYang
 // @match        https://agentseller.temu.com/newon/product-select*
-// @version      2026.1219.2
+// @version      2026.1219.3
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_registerMenuCommand
@@ -15,7 +15,7 @@
 
 const NOEXE_STORAGE_KEY = "goldabcd_noexe_config_v1";
 const NOEXE_STORAGE_BACKUP_KEY = "goldabcd_noexe_config_v1_local_backup";
-const NOEXE_UI_VERSION = "2026.1219.2";
+const NOEXE_UI_VERSION = "2026.1219.3";
 const NOEXE_DEFAULT_CONFIG = {
     "version": 1,
     "malls": [],
@@ -70,6 +70,20 @@ let noExeLogState = {
     searchText: "",
     entries: []
 };
+const NOEXE_DOCK_STATE_KEY = "goldabcd_noexe_dock_state_v1";
+const NOEXE_DOCK_DEFAULT_STATE = {
+    left: 252,
+    top: 132,
+    collapsed: false
+};
+const NOEXE_DOCK_BTN_HEIGHT = 34;
+const NOEXE_DOCK_BTN_GAP = 6;
+const NOEXE_DOCK_BODY_PAD = 8;
+let noExeDockState = null;
+let noExeDockSyncRaf = 0;
+let noExeDockObserver = null;
+let noExeDockListenersBound = false;
+let noExeDockDragging = false;
 
 async function getSkey(mallId) {
     const config = await loadNoExeConfig();
@@ -317,20 +331,126 @@ function ensureNoExeConfigButton() {
         <style>
             :host { all: initial; }
             *, *::before, *::after { box-sizing: border-box; }
-            .noexe-fab {
+            .noexe-dock {
                 position: fixed;
-                left: 440px;
-                top: 180px;
-                z-index: 2147483646;
+                left: 252px;
+                top: 132px;
+                z-index: 2147483640;
+                display: flex;
+                flex-direction: column;
+                min-width: 356px;
+                width: max-content;
+                max-width: calc(100vw - 16px);
+                background: rgba(255, 255, 255, 0.96);
+                backdrop-filter: blur(8px);
+                border: 1px solid #e5e7eb;
+                border-radius: 12px;
+                box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
+                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, "Microsoft YaHei", sans-serif;
+                color: #111827;
+                user-select: none;
+            }
+            .noexe-dock[data-collapsed="true"] {
+                min-width: auto;
+                border-radius: 10px;
+                box-shadow: 0 6px 20px rgba(15, 23, 42, 0.14);
+            }
+            .noexe-dock.is-dragging {
+                box-shadow: 0 14px 34px rgba(15, 23, 42, 0.24);
+            }
+            .noexe-dock-header {
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                padding: 7px 8px;
+                cursor: grab;
+                touch-action: none;
+                white-space: nowrap;
+            }
+            .noexe-dock.is-dragging .noexe-dock-header {
+                cursor: grabbing;
+            }
+            .noexe-dock[data-collapsed="false"] .noexe-dock-header {
+                border-bottom: 1px solid #f1f5f9;
+            }
+            .noexe-dock-brand {
+                display: inline-flex;
+                align-items: center;
+                gap: 4px;
+                margin-right: auto;
+                padding-right: 4px;
+                font-size: 13px;
+                font-weight: 700;
+                color: #1f2937;
+            }
+            .noexe-dock-grip {
+                color: #9ca3af;
+                font-size: 13px;
+                letter-spacing: -1px;
+                line-height: 1;
+            }
+            .noexe-dock-count {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                min-width: 18px;
+                height: 18px;
+                padding: 0 5px;
+                border-radius: 999px;
+                background: #fce7f3;
+                color: #be185d;
+                font-size: 11px;
+                font-weight: 700;
+                line-height: 1;
+            }
+            .noexe-dock-count[hidden] { display: none; }
+            .noexe-fab,
+            .noexe-log-fab,
+            .noexe-dock-toggle {
                 border: 0;
-                border-radius: 8px;
+                border-radius: 7px;
+                padding: 6px 9px;
+                font: 600 12px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, "Microsoft YaHei", sans-serif;
+                cursor: pointer;
+                white-space: nowrap;
+                transition: filter .12s ease, background-color .12s ease;
+            }
+            .noexe-fab:hover,
+            .noexe-log-fab:hover,
+            .noexe-dock-toggle:hover {
+                filter: brightness(0.95);
+            }
+            .noexe-fab {
                 background: #ff6a00;
                 color: #fff;
-                padding: 10px 14px;
-                font: 600 14px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
-                box-shadow: 0 8px 22px rgba(0,0,0,.18);
-                cursor: pointer;
             }
+            .noexe-log-fab {
+                background: #111827;
+                color: #fff;
+            }
+            .noexe-log-fab.has-error {
+                background: #b91c1c;
+            }
+            .noexe-dock-toggle {
+                background: #f3f4f6;
+                color: #374151;
+                border: 1px solid #e5e7eb;
+            }
+            .noexe-dock-body {
+                position: relative;
+                padding: 8px;
+                min-height: 36px;
+            }
+            .noexe-dock[data-collapsed="true"] .noexe-dock-body {
+                display: none;
+            }
+            .noexe-dock-empty {
+                font-size: 12px;
+                color: #9ca3af;
+                text-align: center;
+                line-height: 20px;
+            }
+            .noexe-dock-empty[hidden] { display: none; }
             .noexe-mask {
                 position: fixed;
                 inset: 0;
@@ -657,22 +777,9 @@ function ensureNoExeConfigButton() {
                 font-weight: 700;
             }
 
-            .noexe-log-fab {
-                position: fixed;
-                left: 440px;
-                top: 220px;
-                z-index: 2147483646;
-                border: 0;
-                border-radius: 8px;
-                background: #111827;
-                color: #fff;
-                padding: 10px 14px;
-                font: 600 14px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
-                box-shadow: 0 8px 22px rgba(0,0,0,.18);
-                cursor: pointer;
-            }
-            .noexe-log-fab.has-error {
-                background: #b91c1c;
+            @media (max-width: 420px) {
+                .noexe-dock { min-width: 0; }
+                .noexe-fab, .noexe-log-fab, .noexe-dock-toggle { padding: 5px 7px; font-size: 11px; }
             }
             .noexe-log-mask {
                 position: fixed;
@@ -971,8 +1078,21 @@ function ensureNoExeConfigButton() {
                 .noexe-table-wrap { overflow-x: auto; }
             }
         </style>
-        <button class="noexe-fab" type="button">修改配置</button>
-        <button class="noexe-log-fab" type="button">运行日志</button>
+        <div class="noexe-dock" data-collapsed="false">
+            <div class="noexe-dock-header" title="按住空白处拖动工具箱">
+                <span class="noexe-dock-brand">
+                    <span class="noexe-dock-grip" aria-hidden="true">⋮⋮</span>
+                    <span class="noexe-dock-title">工具箱</span>
+                    <span class="noexe-dock-count" hidden>0</span>
+                </span>
+                <button class="noexe-fab" type="button">修改配置</button>
+                <button class="noexe-log-fab" type="button">运行日志</button>
+                <button class="noexe-dock-toggle" type="button" aria-expanded="true" title="收起/展开脚本按钮">收起 ▴</button>
+            </div>
+            <div class="noexe-dock-body">
+                <div class="noexe-dock-empty" hidden>暂无已加载的脚本按钮</div>
+            </div>
+        </div>
         <div class="noexe-mask" hidden>
             <aside class="noexe-panel">
                 <div class="noexe-panel-content"></div>
@@ -987,6 +1107,8 @@ function ensureNoExeConfigButton() {
 
     root.querySelector(".noexe-fab").addEventListener("click", noExeOpenUi);
     root.querySelector(".noexe-log-fab").addEventListener("click", noExeOpenLogPanel);
+    root.querySelector(".noexe-dock-toggle").addEventListener("click", noExeToggleDockCollapsed);
+    noExeBindDockDrag(root.querySelector(".noexe-dock"), root.querySelector(".noexe-dock-header"));
     root.querySelector(".noexe-mask").addEventListener("click", function(event) {
         if (event.target.classList.contains("noexe-mask")) noExeCloseUi();
     });
@@ -998,9 +1120,438 @@ function ensureNoExeConfigButton() {
     root.addEventListener("change", noExeHandleChange);
     root.addEventListener("input", noExeHandleInput);
     root.addEventListener("input", noExeHandleLogInput);
-    window.addEventListener(NOEXE_UI_OPEN_EVENT, noExeOpenUi);
-    window.addEventListener(NOEXE_LOG_OPEN_EVENT, noExeOpenLogPanel);
-    window.addEventListener(NOEXE_LOG_EVENT, noExeReceiveLogEvent);
+    if (!noExeDockListenersBound) {
+        noExeDockListenersBound = true;
+        window.addEventListener(NOEXE_UI_OPEN_EVENT, noExeOpenUi);
+        window.addEventListener(NOEXE_LOG_OPEN_EVENT, noExeOpenLogPanel);
+        window.addEventListener(NOEXE_LOG_EVENT, noExeReceiveLogEvent);
+        window.addEventListener("resize", noExeScheduleDockSync);
+    }
+    noExeInitDockManager();
+}
+
+function loadNoExeDockState() {
+    if (noExeDockState) return noExeDockState;
+    const state = {
+        left: NOEXE_DOCK_DEFAULT_STATE.left,
+        top: NOEXE_DOCK_DEFAULT_STATE.top,
+        collapsed: NOEXE_DOCK_DEFAULT_STATE.collapsed
+    };
+    try {
+        const raw = localStorage.getItem(NOEXE_DOCK_STATE_KEY);
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === "object") {
+                if (Number.isFinite(Number(parsed.left))) state.left = Number(parsed.left);
+                if (Number.isFinite(Number(parsed.top))) state.top = Number(parsed.top);
+                if (typeof parsed.collapsed === "boolean") state.collapsed = parsed.collapsed;
+            }
+        }
+    } catch (e) {}
+    noExeDockState = state;
+    return noExeDockState;
+}
+
+function saveNoExeDockState(state) {
+    try {
+        localStorage.setItem(NOEXE_DOCK_STATE_KEY, JSON.stringify({
+            left: Math.round(Number(state.left) || NOEXE_DOCK_DEFAULT_STATE.left),
+            top: Math.round(Number(state.top) || NOEXE_DOCK_DEFAULT_STATE.top),
+            collapsed: !!state.collapsed
+        }));
+    } catch (e) {}
+}
+
+function noExeToggleDockCollapsed() {
+    const state = loadNoExeDockState();
+    state.collapsed = !state.collapsed;
+    saveNoExeDockState(state);
+    noExeSyncDock();
+}
+
+function noExeBindDockDrag(dock, header) {
+    if (!dock || !header) return;
+    let pointerId = null;
+    let startX = 0;
+    let startY = 0;
+    let originLeft = 0;
+    let originTop = 0;
+
+    header.addEventListener("pointerdown", function(event) {
+        if (event.button !== 0) return;
+        if (event.target && typeof event.target.closest === "function" && event.target.closest("button")) return;
+        const rect = dock.getBoundingClientRect();
+        pointerId = event.pointerId;
+        startX = event.clientX;
+        startY = event.clientY;
+        originLeft = rect.left;
+        originTop = rect.top;
+        noExeDockDragging = true;
+        dock.classList.add("is-dragging");
+        try { header.setPointerCapture(pointerId); } catch (e) {}
+        event.preventDefault();
+    });
+
+    header.addEventListener("pointermove", function(event) {
+        if (!noExeDockDragging || event.pointerId !== pointerId) return;
+        const state = loadNoExeDockState();
+        state.left = originLeft + (event.clientX - startX);
+        state.top = originTop + (event.clientY - startY);
+        noExeSyncDock({ fromDrag: true });
+    });
+
+    function endDrag(event) {
+        if (!noExeDockDragging || (pointerId !== null && event.pointerId !== pointerId)) return;
+        noExeDockDragging = false;
+        dock.classList.remove("is-dragging");
+        try { header.releasePointerCapture(pointerId); } catch (e) {}
+        pointerId = null;
+        const rect = dock.getBoundingClientRect();
+        const state = loadNoExeDockState();
+        state.left = Math.round(rect.left);
+        state.top = Math.round(rect.top);
+        saveNoExeDockState(state);
+        noExeSyncDock({ fromDrag: true });
+    }
+
+    header.addEventListener("pointerup", endDrag);
+    header.addEventListener("pointercancel", endDrag);
+}
+
+function noExeCollectDockedItems() {
+    const items = [];
+    const seen = new Set();
+
+    function addItem(item) {
+        if (!item || !item.button || seen.has(item.button)) return;
+        seen.add(item.button);
+        items.push(item);
+    }
+
+    const knownLightMap = {
+        "auto-compliance-noexe-button": { order: 5.0, panelId: "auto-compliance-noexe-setup" },
+        "auto-compliance-semi-noexe-button": { order: 5.5, panelId: "auto-compliance-semi-noexe-setup" },
+        "auto-real-photo-noexe-button": { order: 6.0, panelId: "auto-real-photo-noexe-setup" }
+    };
+
+    const bodyChildren = document.body ? Array.from(document.body.children) : [];
+    for (let i = 0; i < bodyChildren.length; i++) {
+        const el = bodyChildren[i];
+        if (!el || el.tagName !== "BUTTON") continue;
+        if (el.id && knownLightMap[el.id]) {
+            const meta = knownLightMap[el.id];
+            addItem({
+                kind: "light",
+                order: meta.order,
+                button: el,
+                panel: document.getElementById(meta.panelId)
+            });
+            continue;
+        }
+        const text = String(el.textContent || "").trim();
+        const match = text.match(/^([1-9])、/);
+        if (!match) continue;
+        const isLifecycleBtn =
+            el.dataset.noexeDockManaged === "1" ||
+            /^[1-4]、(提交核价|开通JIT|加库存|确认商品信息)/.test(text) ||
+            /pink/i.test(String(el.getAttribute("style") || ""));
+        if (!isLifecycleBtn) continue;
+        addItem({
+            kind: "light",
+            order: Number(match[1]) + (i * 0.0001),
+            button: el,
+            panel: null
+        });
+    }
+
+    const knownShadowHosts = [
+        { id: "goldabcd-reject-price-host", order: 7.0, managePanel: "full" },
+        { id: "goldabcd-category-area-host", order: 8.0, managePanel: "full" },
+        { id: "goldabcd-qualification-host", order: 9.0, managePanel: "drag-only" }
+    ];
+    for (let i = 0; i < knownShadowHosts.length; i++) {
+        const spec = knownShadowHosts[i];
+        const host = document.getElementById(spec.id);
+        if (!host || !host.shadowRoot) continue;
+        const btn = host.shadowRoot.querySelector("button.open");
+        if (!btn) continue;
+        const panel = host.shadowRoot.querySelector("section.panel");
+        addItem({
+            kind: "shadow",
+            order: spec.order,
+            host: host,
+            shadowRoot: host.shadowRoot,
+            button: btn,
+            panel: panel,
+            managePanel: spec.managePanel
+        });
+    }
+
+    items.sort(function(a, b) {
+        return a.order - b.order;
+    });
+    return items;
+}
+
+function noExeComputeSubPanelPos(dockLeft, dockWidth, anchorTop, panelWidth, panelHeight, vw, vh) {
+    const margin = 8;
+    const gap = 10;
+    const safeW = Math.min(Math.max(260, panelWidth || 430), Math.max(240, vw - margin * 2));
+    const safeH = Math.min(Math.max(120, panelHeight || 360), Math.max(120, vh - margin * 2));
+    let left;
+    let top = anchorTop;
+
+    if (dockLeft + dockWidth + gap + safeW <= vw - margin) {
+        left = dockLeft + dockWidth + gap;
+    } else if (dockLeft - gap - safeW >= margin) {
+        left = dockLeft - gap - safeW;
+    } else {
+        left = Math.max(margin, Math.min(dockLeft, vw - safeW - margin));
+        if (anchorTop + NOEXE_DOCK_BTN_HEIGHT + 6 + safeH <= vh - margin) {
+            top = anchorTop + NOEXE_DOCK_BTN_HEIGHT + 6;
+        }
+    }
+
+    left = Math.round(Math.max(margin, Math.min(left, vw - safeW - margin)));
+    top = Math.round(Math.max(margin, Math.min(top, vh - safeH - margin)));
+    return { left: left, top: top };
+}
+
+function noExeWatchShadowPanel(panel) {
+    if (!panel || panel.dataset.noexePanelWatched === "1" || typeof MutationObserver !== "function") return;
+    panel.dataset.noexePanelWatched = "1";
+    const observer = new MutationObserver(function() {
+        noExeScheduleDockSync();
+    });
+    observer.observe(panel, { attributes: true, attributeFilter: ["hidden"] });
+}
+
+function noExeApplyLightButtonStyle(button, collapsed, left, top, width) {
+    const key = collapsed ? "hidden" : [left, top, width].join(",");
+    if (button.dataset.noexeDockKey === key && button.dataset.noexeDockManaged === "1") return;
+    button.dataset.noexeDockManaged = "1";
+    button.dataset.noexeDockKey = key;
+    if (collapsed) {
+        button.style.setProperty("display", "none", "important");
+        return;
+    }
+    button.style.setProperty("display", "block", "important");
+    button.style.setProperty("position", "fixed", "important");
+    button.style.setProperty("left", left + "px", "important");
+    button.style.setProperty("top", top + "px", "important");
+    button.style.setProperty("width", width + "px", "important");
+    button.style.setProperty("height", NOEXE_DOCK_BTN_HEIGHT + "px", "important");
+    button.style.setProperty("margin", "0", "important");
+    button.style.setProperty("padding", "6px 10px", "important");
+    button.style.setProperty("box-sizing", "border-box", "important");
+    button.style.setProperty("background-color", "pink", "important");
+    button.style.setProperty("color", "#111827", "important");
+    button.style.setProperty("border", "1px solid #f4a4be", "important");
+    button.style.setProperty("border-radius", "7px", "important");
+    button.style.setProperty("font", '500 13px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, "Microsoft YaHei", sans-serif', "important");
+    button.style.setProperty("text-align", "left", "important");
+    button.style.setProperty("white-space", "nowrap", "important");
+    button.style.setProperty("overflow", "hidden", "important");
+    button.style.setProperty("text-overflow", "ellipsis", "important");
+    button.style.setProperty("cursor", "pointer", "important");
+    button.style.setProperty("z-index", "2147483642", "important");
+    button.style.setProperty("box-shadow", "0 1px 2px rgba(15, 23, 42, 0.05)", "important");
+}
+
+function noExeApplyLightPanelStyle(panel, pos) {
+    if (!panel) return;
+    const key = pos.left + "," + pos.top;
+    if (panel.dataset.noexePanelPosKey === key) return;
+    panel.dataset.noexePanelPosKey = key;
+    panel.style.setProperty("position", "fixed", "important");
+    panel.style.setProperty("left", pos.left + "px", "important");
+    panel.style.setProperty("top", pos.top + "px", "important");
+    panel.style.setProperty("z-index", "2147483645", "important");
+    panel.style.setProperty("max-width", "calc(100vw - 16px)", "important");
+    panel.style.setProperty("max-height", "calc(100vh - 16px)", "important");
+    panel.style.setProperty("overflow", "auto", "important");
+}
+
+function noExeApplyShadowDockStyle(item, collapsed, left, top, width, panelPos, fromDrag) {
+    let styleEl = item.shadowRoot.querySelector('style[data-noexe-dock="1"]');
+    if (!styleEl) {
+        styleEl = document.createElement("style");
+        styleEl.setAttribute("data-noexe-dock", "1");
+        item.shadowRoot.appendChild(styleEl);
+    }
+
+    const openCss = collapsed
+        ? ".open{display:none!important;}"
+        : [
+            ".open{",
+            "display:block!important;",
+            "position:fixed!important;",
+            "left:" + left + "px!important;",
+            "top:" + top + "px!important;",
+            "width:" + width + "px!important;",
+            "height:" + NOEXE_DOCK_BTN_HEIGHT + "px!important;",
+            "margin:0!important;",
+            "padding:6px 10px!important;",
+            "box-sizing:border-box!important;",
+            "background:pink!important;",
+            "color:#111827!important;",
+            "border:1px solid #f4a4be!important;",
+            "border-radius:7px!important;",
+            'font:500 13px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,"Microsoft YaHei",sans-serif!important;',
+            "text-align:left!important;",
+            "white-space:nowrap!important;",
+            "overflow:hidden!important;",
+            "text-overflow:ellipsis!important;",
+            "cursor:pointer!important;",
+            "z-index:2147483642!important;",
+            "box-shadow:0 1px 2px rgba(15,23,42,.05)!important;",
+            "}"
+        ].join("");
+
+    let panelCss = ".panel{z-index:2147483645!important;}";
+    if (item.managePanel === "full" && panelPos) {
+        panelCss = [
+            ".panel{",
+            "position:fixed!important;",
+            "left:" + panelPos.left + "px!important;",
+            "top:" + panelPos.top + "px!important;",
+            "max-width:calc(100vw - 16px)!important;",
+            "max-height:calc(100vh - 16px)!important;",
+            "z-index:2147483645!important;",
+            "}"
+        ].join("");
+    }
+
+    const nextCss = openCss + "\n" + panelCss;
+    if (styleEl.textContent !== nextCss) {
+        styleEl.textContent = nextCss;
+    }
+
+    if (item.panel) {
+        if (item.managePanel === "full") {
+            noExeWatchShadowPanel(item.panel);
+        } else if (item.managePanel === "drag-only" && fromDrag && !item.panel.hidden && panelPos) {
+            item.panel.style.left = panelPos.left + "px";
+            item.panel.style.top = panelPos.top + "px";
+        }
+    }
+}
+
+function noExeSyncDock(options) {
+    if (!noExeUiContext || !noExeUiContext.root) return;
+    const dock = noExeUiContext.root.querySelector(".noexe-dock");
+    const header = noExeUiContext.root.querySelector(".noexe-dock-header");
+    const body = noExeUiContext.root.querySelector(".noexe-dock-body");
+    const toggleBtn = noExeUiContext.root.querySelector(".noexe-dock-toggle");
+    const countEl = noExeUiContext.root.querySelector(".noexe-dock-count");
+    const emptyEl = noExeUiContext.root.querySelector(".noexe-dock-empty");
+    if (!dock || !header || !body || !toggleBtn || !countEl || !emptyEl) return;
+
+    const fromDrag = !!(options && options.fromDrag);
+    const state = loadNoExeDockState();
+    const collapsed = !!state.collapsed;
+    const items = noExeCollectDockedItems();
+
+    dock.dataset.collapsed = collapsed ? "true" : "false";
+    toggleBtn.textContent = collapsed ? "展开 ▾" : "收起 ▴";
+    toggleBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+    countEl.textContent = String(items.length);
+    countEl.hidden = items.length === 0;
+
+    let bodyHeight = 0;
+    if (!collapsed) {
+        if (items.length > 0) {
+            emptyEl.hidden = true;
+            bodyHeight = NOEXE_DOCK_BODY_PAD * 2 + items.length * NOEXE_DOCK_BTN_HEIGHT + Math.max(0, items.length - 1) * NOEXE_DOCK_BTN_GAP;
+            body.style.height = bodyHeight + "px";
+        } else {
+            emptyEl.hidden = false;
+            body.style.height = "";
+        }
+    } else {
+        body.style.height = "";
+    }
+
+    const vw = window.innerWidth || document.documentElement.clientWidth || 1280;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 720;
+    const dockRect = dock.getBoundingClientRect();
+    const headerHeight = Math.ceil(header.getBoundingClientRect().height) || 40;
+    const dockWidth = Math.min(Math.ceil(dockRect.width) || 356, Math.max(220, vw - 16));
+    const totalHeight = collapsed
+        ? (headerHeight + 2)
+        : (headerHeight + (items.length ? bodyHeight : (Math.ceil(body.getBoundingClientRect().height) || 36)) + 2);
+
+    const maxLeft = Math.max(8, vw - dockWidth - 8);
+    const maxTop = Math.max(8, vh - totalHeight - 8);
+    const clampedLeft = Math.round(Math.max(8, Math.min(state.left, maxLeft)));
+    const clampedTop = Math.round(Math.max(8, Math.min(state.top, maxTop)));
+    dock.style.left = clampedLeft + "px";
+    dock.style.top = clampedTop + "px";
+
+    const bodyRect = !collapsed ? body.getBoundingClientRect() : null;
+    const btnLeft = bodyRect ? Math.round(bodyRect.left + NOEXE_DOCK_BODY_PAD) : clampedLeft + NOEXE_DOCK_BODY_PAD;
+    const btnWidth = bodyRect
+        ? Math.max(120, Math.round(bodyRect.width - NOEXE_DOCK_BODY_PAD * 2))
+        : Math.max(120, dockWidth - NOEXE_DOCK_BODY_PAD * 2);
+    let cursorTop = bodyRect
+        ? Math.round(bodyRect.top + NOEXE_DOCK_BODY_PAD)
+        : (clampedTop + headerHeight + NOEXE_DOCK_BODY_PAD);
+
+    for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        const itemTop = cursorTop;
+        let panelPos = null;
+        if (item.panel) {
+            const panelW = item.panel.offsetWidth || 430;
+            const panelH = item.panel.offsetHeight || 360;
+            const anchorTop = collapsed ? clampedTop : itemTop;
+            panelPos = noExeComputeSubPanelPos(clampedLeft, dockWidth, anchorTop, panelW, panelH, vw, vh);
+        }
+
+        if (item.kind === "light") {
+            noExeApplyLightButtonStyle(item.button, collapsed, btnLeft, itemTop, btnWidth);
+            if (item.panel && panelPos) {
+                noExeApplyLightPanelStyle(item.panel, panelPos);
+            }
+        } else {
+            noExeApplyShadowDockStyle(item, collapsed, btnLeft, itemTop, btnWidth, panelPos, fromDrag);
+        }
+        cursorTop += NOEXE_DOCK_BTN_HEIGHT + NOEXE_DOCK_BTN_GAP;
+    }
+}
+
+function noExeScheduleDockSync() {
+    if (noExeDockSyncRaf) return;
+    const schedule = typeof requestAnimationFrame === "function"
+        ? requestAnimationFrame
+        : function(cb) { return setTimeout(cb, 16); };
+    noExeDockSyncRaf = schedule(function() {
+        noExeDockSyncRaf = 0;
+        noExeSyncDock();
+    });
+}
+
+function noExeStartBodyObserver() {
+    if (noExeDockObserver || !document.body || typeof MutationObserver !== "function") return;
+    noExeDockObserver = new MutationObserver(function() {
+        noExeScheduleDockSync();
+    });
+    noExeDockObserver.observe(document.body, { childList: true });
+}
+
+function noExeInitDockManager() {
+    if (document.body) {
+        noExeStartBodyObserver();
+    } else if (typeof document.addEventListener === "function") {
+        document.addEventListener("DOMContentLoaded", function() {
+            noExeStartBodyObserver();
+            noExeScheduleDockSync();
+        }, { once: true });
+    }
+    noExeScheduleDockSync();
+    setTimeout(noExeScheduleDockSync, 250);
+    setTimeout(noExeScheduleDockSync, 1000);
+    setTimeout(noExeScheduleDockSync, 2500);
 }
 
 async function openNoExeConfigPanel() {
@@ -2569,6 +3120,7 @@ function noExeUpdateLogBadge() {
     const inFlight = noExeLogState.stats.inFlight || 0;
     button.textContent = badCount ? `运行日志 · 异常 ${badCount}` : inFlight ? `运行日志 · 运行中 ${inFlight}` : "运行日志";
     button.classList.toggle("has-error", badCount > 0);
+    noExeScheduleDockSync();
 }
 
 function noExeResultMessage(data) {
@@ -2785,11 +3337,13 @@ let maxTryCount = 10;
 
     // 创建按钮元素
     let button = document.createElement('button');
+    button.dataset.noexeDockManaged = "1";
     button.textContent = '1、提交核价';
     button.style = "z-index:9999;position: absolute;top: 180px;left: 260px;background-color: pink;border: 0px;cursor: pointer;padding:10px;";
 
     // 将按钮添加到容器中
     document.body.appendChild(button);
+    noExeScheduleDockSync();
 
     const TOPCOUNT = 5000;
     const BATCH_COUNT = 50;
