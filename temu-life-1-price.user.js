@@ -4,7 +4,7 @@
 // @description  提交核价（自改版，无需下载器EXE，带可视化配置、接口日志和业务明细）
 // @author       TonyTonyYang
 // @match        https://agentseller.temu.com/newon/product-select*
-// @version      2026.1219.3
+// @version      2026.1219.4
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_registerMenuCommand
@@ -15,7 +15,7 @@
 
 const NOEXE_STORAGE_KEY = "goldabcd_noexe_config_v1";
 const NOEXE_STORAGE_BACKUP_KEY = "goldabcd_noexe_config_v1_local_backup";
-const NOEXE_UI_VERSION = "2026.1219.3";
+const NOEXE_UI_VERSION = "2026.1219.4";
 const NOEXE_DEFAULT_CONFIG = {
     "version": 1,
     "malls": [],
@@ -272,10 +272,12 @@ function setNoExeLocalStorageValue(key, value) {
 
 async function saveNoExeConfig(config, shouldRender) {
     noExeUiContext.config = normalizeNoExeConfig(config);
+    noExeUiContext.state.pendingConfirm = null;
     await setNoExeValue(NOEXE_STORAGE_KEY, JSON.stringify(noExeUiContext.config));
     noExeUiContext.state.status = "已保存 " + new Date().toLocaleTimeString();
+    noExeUiContext.state.statusTone = "ok";
     if (shouldRender !== false) noExeRenderPanel();
-    else noExeSetStatus(noExeUiContext.state.status);
+    else noExeSetStatus(noExeUiContext.state.status, "ok");
 }
 
 function cloneNoExe(value) {
@@ -321,9 +323,12 @@ function ensureNoExeConfigButton() {
             search: "",
             importText: "",
             copiedSpec: null,
-            generator: { specName: "", maxPrice: "", minPrice: "", rounds: "", batchSpecNames: "" },
+            generator: { specName: "", specNames: "", maxPrice: "", minPrice: "", rounds: "", batchSpecNames: "" },
+            generatorOpen: false,
             priceDrafts: {},
-            status: "未修改"
+            pendingConfirm: null,
+            status: "就绪",
+            statusTone: "muted"
         }
     };
 
@@ -331,6 +336,7 @@ function ensureNoExeConfigButton() {
         <style>
             :host { all: initial; }
             *, *::before, *::after { box-sizing: border-box; }
+            [hidden] { display: none !important; }
             .noexe-dock {
                 position: fixed;
                 left: 252px;
@@ -455,7 +461,8 @@ function ensureNoExeConfigButton() {
                 position: fixed;
                 inset: 0;
                 z-index: 2147483647;
-                background: rgba(15,23,42,.24);
+                background: rgba(15, 23, 42, .32);
+                backdrop-filter: blur(2px);
                 font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, "Microsoft YaHei", sans-serif;
                 color: #1f2937;
             }
@@ -464,11 +471,11 @@ function ensureNoExeConfigButton() {
                 position: absolute;
                 top: 0;
                 right: 0;
-                width: min(920px, calc(100vw - 28px));
+                width: min(980px, calc(100vw - 24px));
                 height: 100vh;
                 max-height: 100vh;
                 background: #fff;
-                box-shadow: -12px 0 34px rgba(15,23,42,.22);
+                box-shadow: -14px 0 38px rgba(15, 23, 42, .22);
                 display: flex;
                 flex-direction: column;
                 overflow: hidden;
@@ -484,134 +491,117 @@ function ensureNoExeConfigButton() {
                 display: flex;
                 align-items: center;
                 justify-content: space-between;
-                padding: 16px 18px 12px;
+                gap: 12px;
+                padding: 15px 20px 13px;
                 border-bottom: 1px solid #e5e7eb;
+                background: #fff;
             }
-            .noexe-title { font-size: 17px; font-weight: 700; }
-            .noexe-subtitle { margin-top: 3px; font-size: 12px; color: #6b7280; }
+            .noexe-head-meta { min-width: 0; }
+            .noexe-title-row {
+                display: flex;
+                align-items: center;
+                flex-wrap: wrap;
+                gap: 8px;
+            }
+            .noexe-title { font-size: 17px; font-weight: 700; color: #111827; }
+            .noexe-version-pill {
+                display: inline-flex;
+                align-items: center;
+                padding: 2px 8px;
+                border-radius: 999px;
+                background: #f1f5f9;
+                border: 1px solid #e2e8f0;
+                color: #475569;
+                font-size: 11px;
+                font-weight: 600;
+            }
+            .noexe-subtitle { margin-top: 3px; font-size: 12px; color: #64748b; }
             .noexe-icon-btn {
                 width: 34px;
                 height: 34px;
+                flex: 0 0 auto;
                 border: 1px solid #d1d5db;
-                border-radius: 6px;
+                border-radius: 8px;
                 background: #fff;
                 color: #374151;
                 cursor: pointer;
                 font-size: 18px;
                 line-height: 1;
+                transition: background .14s ease, border-color .14s ease;
             }
+            .noexe-icon-btn:hover { background: #f3f4f6; border-color: #9ca3af; }
             .noexe-tabs {
                 display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 10px;
+                padding: 10px 20px;
+                border-bottom: 1px solid #e5e7eb;
+                background: #f8fafc;
+            }
+            .noexe-tabs-left {
+                display: flex;
+                flex-wrap: wrap;
                 gap: 8px;
-                padding: 12px 18px;
-                border-bottom: 1px solid #eef0f3;
             }
             .noexe-tab, .noexe-segment, .noexe-btn, .noexe-danger-btn {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                gap: 6px;
                 border: 1px solid #d1d5db;
-                border-radius: 6px;
+                border-radius: 8px;
                 background: #fff;
                 color: #374151;
-                padding: 8px 11px;
+                padding: 8px 12px;
                 font: 600 13px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
                 cursor: pointer;
+                transition: background .14s ease, border-color .14s ease, color .14s ease;
+            }
+            .noexe-tab:hover, .noexe-segment:hover, .noexe-btn.secondary:hover {
+                background: #f8fafc;
+                border-color: #94a3b8;
             }
             .noexe-tab.is-active, .noexe-segment.is-active {
                 background: #fff3eb;
                 border-color: #ff6a00;
                 color: #c2410c;
             }
-            .noexe-btn:disabled, .noexe-danger-btn:disabled, .noexe-mini:disabled {
-                opacity: .45;
-                cursor: not-allowed;
-            }
-            .noexe-body {
-                flex: 1;
-                min-height: 0;
-                overflow: auto;
-                padding: 16px 18px 18px;
-                background: #f8fafc;
-            }
-            .noexe-footer {
-                display: flex;
+            .noexe-count-pill {
+                display: inline-flex;
                 align-items: center;
-                justify-content: space-between;
-                gap: 10px;
-                padding: 12px 18px;
-                border-top: 1px solid #e5e7eb;
-                background: #fff;
-            }
-            .noexe-status { font-size: 12px; color: #15803d; }
-            .noexe-toolbar {
-                display: flex;
-                flex-wrap: wrap;
-                align-items: center;
-                gap: 10px;
-                margin-bottom: 12px;
-            }
-            .noexe-generator {
-                margin-bottom: 12px;
-                padding: 12px;
-                border: 1px solid #e5e7eb;
-                border-radius: 8px;
-                background: #fff;
-            }
-            .noexe-generator-title {
-                margin-bottom: 8px;
-                color: #374151;
-                font-size: 13px;
-                font-weight: 700;
-            }
-            .noexe-generator-row {
-                display: grid;
-                grid-template-columns: repeat(3, minmax(110px, 1fr));
-                gap: 10px;
-                align-items: end;
-            }
-            .noexe-generator-row label { min-width: 0; }
-            .noexe-generator-spec-list { grid-column: 1 / -1; }
-            .noexe-generator-spec-list .noexe-textarea { min-height: 92px; }
-            .noexe-generator-actions {
-                display: flex;
-                flex-wrap: wrap;
-                gap: 8px;
-                margin-top: 10px;
-            }
-            .noexe-generator-preview {
-                display: flex;
-                flex-wrap: wrap;
-                align-items: center;
-                gap: 6px;
-                min-height: 34px;
-                margin-top: 10px;
-                padding: 8px;
-                border: 1px dashed #cbd5e1;
-                border-radius: 6px;
-                background: #f8fafc;
-                color: #6b7280;
-                font-size: 12px;
-            }
-            .noexe-generator-preview.is-error {
-                border-color: #fecaca;
-                background: #fff7f7;
-                color: #b91c1c;
-            }
-            .noexe-price-chip {
-                padding: 4px 7px;
-                border: 1px solid #e5e7eb;
+                justify-content: center;
+                min-width: 20px;
+                height: 18px;
+                padding: 0 6px;
                 border-radius: 999px;
-                background: #fff;
-                color: #111827;
-                font-size: 12px;
+                background: #f1f5f9;
+                color: #475569;
+                font-size: 11px;
+                font-weight: 700;
                 font-variant-numeric: tabular-nums;
+            }
+            .noexe-tab.is-active .noexe-count-pill, .noexe-segment.is-active .noexe-count-pill {
+                background: #ffedd5;
+                color: #c2410c;
             }
             .noexe-btn {
                 background: #111827;
                 border-color: #111827;
                 color: #fff;
             }
-            .noexe-btn:disabled, .noexe-mini:disabled {
-                opacity: .45;
-                cursor: not-allowed;
+            .noexe-btn:hover:not(:disabled) {
+                background: #1f2937;
+                border-color: #1f2937;
+            }
+            .noexe-btn.accent {
+                background: #ea580c;
+                border-color: #ea580c;
+                color: #fff;
+            }
+            .noexe-btn.accent:hover:not(:disabled) {
+                background: #c2410c;
+                border-color: #c2410c;
             }
             .noexe-btn.secondary {
                 background: #fff;
@@ -623,41 +613,283 @@ function ensureNoExeConfigButton() {
                 background: #fff;
                 color: #b91c1c;
             }
-            .noexe-note { color: #6b7280; font-size: 12px; line-height: 1.5; }
+            .noexe-danger-btn:hover:not(:disabled) {
+                background: #fef2f2;
+                border-color: #f87171;
+            }
+            .noexe-btn:disabled, .noexe-danger-btn:disabled, .noexe-mini:disabled {
+                opacity: .45;
+                cursor: not-allowed;
+            }
+            .noexe-confirm-bar {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                flex-wrap: wrap;
+                gap: 10px;
+                padding: 10px 20px;
+                border-bottom: 1px solid #fed7aa;
+                background: #fff7ed;
+                color: #9a3412;
+                font-size: 13px;
+            }
+            .noexe-confirm-bar.is-danger {
+                border-bottom-color: #fecaca;
+                background: #fef2f2;
+                color: #991b1b;
+            }
+            .noexe-confirm-msg { font-weight: 600; line-height: 1.45; }
+            .noexe-confirm-actions { display: flex; gap: 8px; flex: 0 0 auto; }
+            .noexe-body {
+                flex: 1;
+                min-height: 0;
+                overflow: auto;
+                padding: 16px 20px 22px;
+                background: #f8fafc;
+            }
+            .noexe-footer {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                flex-wrap: wrap;
+                gap: 10px;
+                padding: 11px 20px;
+                border-top: 1px solid #e5e7eb;
+                background: #fff;
+            }
+            .noexe-footer-actions {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                flex-wrap: wrap;
+            }
+            .noexe-status {
+                font-size: 12px;
+                font-weight: 600;
+                color: #15803d;
+            }
+            .noexe-status.is-muted { color: #64748b; font-weight: 500; }
+            .noexe-status.is-warn { color: #c2410c; }
+            .noexe-status.is-error { color: #dc2626; }
+            .noexe-dirty-banner {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                flex-wrap: wrap;
+                gap: 10px;
+                margin-bottom: 12px;
+                padding: 10px 14px;
+                border: 1px solid #fdba74;
+                border-radius: 10px;
+                background: #fff7ed;
+                color: #9a3412;
+                font-size: 12.5px;
+                font-weight: 600;
+            }
+            .noexe-dirty-banner[hidden] { display: none; }
+            .noexe-dirty-banner-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+            .noexe-toolbar {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 8px;
+                margin-bottom: 12px;
+            }
+            .noexe-toolbar-card {
+                display: flex;
+                flex-direction: column;
+                gap: 10px;
+                margin-bottom: 12px;
+                padding: 12px 14px;
+                border: 1px solid #e2e8f0;
+                border-radius: 10px;
+                background: #fff;
+            }
+            .noexe-toolbar-row {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                justify-content: space-between;
+                gap: 10px;
+            }
+            .noexe-group-bar, .noexe-toolbar-actions {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 8px;
+            }
+            .noexe-field {
+                display: flex;
+                flex-direction: column;
+                gap: 4px;
+                min-width: 0;
+            }
+            .noexe-field-label {
+                font-size: 12px;
+                font-weight: 600;
+                color: #475569;
+            }
+            .noexe-search-wrap {
+                position: relative;
+                display: flex;
+                align-items: center;
+                flex: 1;
+                min-width: 220px;
+            }
+            .noexe-search-wrap .noexe-input {
+                padding-right: 34px;
+            }
+            .noexe-search-clear {
+                position: absolute;
+                right: 6px;
+                width: 24px;
+                height: 24px;
+                border: none;
+                border-radius: 6px;
+                background: transparent;
+                color: #64748b;
+                cursor: pointer;
+                font-size: 15px;
+                line-height: 1;
+            }
+            .noexe-search-clear:hover { background: #f1f5f9; color: #111827; }
+            .noexe-search-clear[hidden] { display: none; }
+            .noexe-search-meta {
+                font-size: 12px;
+                color: #64748b;
+                white-space: nowrap;
+            }
+            .noexe-generator {
+                margin-bottom: 12px;
+                border: 1px solid #e2e8f0;
+                border-radius: 10px;
+                background: #fff;
+                overflow: hidden;
+            }
+            .noexe-generator-head {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 10px;
+                padding: 10px 14px;
+                background: #f8fafc;
+                cursor: pointer;
+                user-select: none;
+            }
+            .noexe-generator-head:hover { background: #f1f5f9; }
+            .noexe-generator-title {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                color: #1e293b;
+                font-size: 13px;
+                font-weight: 700;
+            }
+            .noexe-generator-body {
+                padding: 12px 14px 14px;
+                border-top: 1px solid #e2e8f0;
+            }
+            .noexe-generator-body[hidden] { display: none; }
+            .noexe-generator-row {
+                display: grid;
+                grid-template-columns: repeat(3, minmax(110px, 1fr));
+                gap: 10px;
+                align-items: end;
+            }
+            .noexe-generator-row label { min-width: 0; }
+            .noexe-generator-spec-list { grid-column: 1 / -1; }
+            .noexe-generator-spec-list .noexe-textarea { min-height: 82px; }
+            .noexe-generator-actions {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 8px;
+                margin-top: 10px;
+            }
+            .noexe-generator-preview {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 6px;
+                min-height: 36px;
+                margin-top: 10px;
+                padding: 8px 10px;
+                border: 1px dashed #cbd5e1;
+                border-radius: 8px;
+                background: #f8fafc;
+                color: #64748b;
+                font-size: 12px;
+            }
+            .noexe-generator-preview.is-error {
+                border-color: #fecaca;
+                background: #fff7f7;
+                color: #b91c1c;
+            }
+            .noexe-price-chip {
+                padding: 4px 8px;
+                border: 1px solid #e2e8f0;
+                border-radius: 999px;
+                background: #fff;
+                color: #111827;
+                font-size: 12px;
+                font-variant-numeric: tabular-nums;
+            }
+            .noexe-price-chip em {
+                font-style: normal;
+                color: #64748b;
+                margin-left: 3px;
+            }
+            .noexe-note { color: #64748b; font-size: 12px; line-height: 1.5; }
+            .noexe-table-wrap {
+                background: #fff;
+                border: 1px solid #e2e8f0;
+                border-radius: 10px;
+                overflow: hidden;
+            }
             .noexe-table {
                 width: 100%;
                 border-collapse: collapse;
                 background: #fff;
-                border: 1px solid #e5e7eb;
-                border-radius: 8px;
-                overflow: hidden;
             }
             .noexe-table th, .noexe-table td {
-                border-bottom: 1px solid #eef0f3;
-                padding: 9px;
+                border-bottom: 1px solid #eef2f6;
+                padding: 10px 11px;
                 text-align: left;
                 font-size: 13px;
                 vertical-align: middle;
             }
+            .noexe-table tbody tr:last-child td { border-bottom: none; }
+            .noexe-table tbody tr.is-current-mall { background: #fffbf5; }
             .noexe-table th {
-                color: #6b7280;
-                background: #fafafa;
+                color: #475569;
+                background: #f8fafc;
+                font-size: 12px;
+                font-weight: 700;
+            }
+            .noexe-mall-tag {
+                display: inline-block;
+                margin-top: 4px;
+                padding: 1px 6px;
+                border-radius: 999px;
+                background: #ffedd5;
+                color: #c2410c;
+                font-size: 11px;
                 font-weight: 700;
             }
             .noexe-input, .noexe-select, .noexe-textarea {
                 width: 100%;
                 min-height: 34px;
-                border: 1px solid #d1d5db;
-                border-radius: 6px;
+                border: 1px solid #cbd5e1;
+                border-radius: 7px;
                 background: #fff;
                 color: #111827;
-                padding: 7px 9px;
+                padding: 7px 10px;
                 font: 13px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+                transition: border-color .14s ease, box-shadow .14s ease;
             }
-            .noexe-input:focus, .noexe-textarea:focus {
+            .noexe-input:focus, .noexe-select:focus, .noexe-textarea:focus {
                 outline: none;
                 border-color: #ff6a00;
-                box-shadow: 0 0 0 3px rgba(255,106,0,.14);
+                box-shadow: 0 0 0 3px rgba(255, 106, 0, .14);
             }
             .noexe-input.is-error { border-color: #dc2626; background: #fff7f7; }
             .noexe-switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; }
@@ -666,7 +898,7 @@ function ensureNoExeConfigButton() {
                 width: 38px;
                 height: 22px;
                 border-radius: 999px;
-                background: #d1d5db;
+                background: #cbd5e1;
                 position: relative;
                 transition: background .16s ease;
             }
@@ -680,64 +912,113 @@ function ensureNoExeConfigButton() {
                 border-radius: 50%;
                 background: #fff;
                 transition: transform .16s ease;
-                box-shadow: 0 1px 3px rgba(0,0,0,.18);
+                box-shadow: 0 1px 3px rgba(0, 0, 0, .18);
             }
             .noexe-switch input:checked + .noexe-track { background: #16a34a; }
             .noexe-switch input:checked + .noexe-track::after { transform: translateX(16px); }
             .noexe-grid {
                 display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+                grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
                 gap: 12px;
             }
             .noexe-card {
                 background: #fff;
-                border: 1px solid #e5e7eb;
-                border-radius: 8px;
-                padding: 12px;
+                border: 1px solid #e2e8f0;
+                border-radius: 10px;
+                padding: 13px;
+                transition: border-color .15s ease, box-shadow .15s ease;
+            }
+            .noexe-card:hover { border-color: #cbd5e1; }
+            .noexe-card.is-dirty {
+                border-color: #fb923c;
+                box-shadow: 0 0 0 2px rgba(251, 146, 60, .14);
             }
             .noexe-card-head {
-                display: grid;
-                grid-template-columns: 1fr;
+                display: flex;
+                flex-direction: column;
                 gap: 8px;
-                align-items: center;
                 margin-bottom: 10px;
+            }
+            .noexe-card-name-row {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+            }
+            .noexe-card-name-row .noexe-input {
+                font-weight: 600;
+            }
+            .noexe-card-summary {
+                flex: 0 0 auto;
+                padding: 3px 8px;
+                border-radius: 999px;
+                background: #f1f5f9;
+                color: #475569;
+                font-size: 11.5px;
+                font-weight: 600;
+                font-variant-numeric: tabular-nums;
+                white-space: nowrap;
             }
             .noexe-card-actions {
                 display: flex;
                 flex-wrap: wrap;
-                justify-content: flex-start;
+                align-items: center;
                 gap: 6px;
             }
             .noexe-price-list {
                 display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+                grid-template-columns: repeat(auto-fit, minmax(176px, 1fr));
                 gap: 8px;
             }
             .noexe-price-item {
                 display: grid;
-                grid-template-columns: 24px minmax(92px, 1fr) 26px;
+                grid-template-columns: 20px minmax(72px, 1fr) auto 26px;
                 align-items: center;
-                gap: 4px;
+                gap: 5px;
+                padding: 3px 5px;
+                border: 1px solid #eef2f6;
+                border-radius: 8px;
+                background: #f8fafc;
             }
             .noexe-price-item .noexe-input {
-                min-width: 92px;
+                min-height: 30px;
+                padding: 4px 7px;
+                min-width: 68px;
                 font-variant-numeric: tabular-nums;
             }
+            .noexe-price-yuan {
+                font-size: 11.5px;
+                color: #64748b;
+                font-variant-numeric: tabular-nums;
+                white-space: nowrap;
+            }
+            .noexe-price-yuan.is-error { color: #dc2626; }
             .noexe-round {
-                color: #6b7280;
-                font-size: 12px;
-                text-align: right;
+                color: #64748b;
+                font-size: 11.5px;
+                font-weight: 700;
+                text-align: center;
+            }
+            .noexe-card-foot {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 6px;
+                margin-top: 10px;
+                padding-top: 9px;
+                border-top: 1px dashed #e2e8f0;
             }
             .noexe-mini {
-                height: 30px;
+                height: 28px;
+                min-width: 26px;
                 border: 1px solid #d1d5db;
                 border-radius: 6px;
                 background: #fff;
                 color: #374151;
                 cursor: pointer;
+                transition: background .14s ease, border-color .14s ease;
             }
+            .noexe-mini:hover:not(:disabled) { background: #f3f4f6; border-color: #9ca3af; }
             .noexe-mini.text {
-                min-width: 58px;
+                min-width: 52px;
                 padding: 0 9px;
                 font: 600 12px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
             }
@@ -746,23 +1027,29 @@ function ensureNoExeConfigButton() {
                 border-color: #ff6a00;
                 color: #c2410c;
             }
+            .noexe-mini.primary:hover:not(:disabled) { background: #ffedd5; }
+            .noexe-mini.danger {
+                border-color: #fecaca;
+                color: #b91c1c;
+            }
+            .noexe-mini.danger:hover:not(:disabled) { background: #fef2f2; border-color: #f87171; }
             .noexe-draft-badge {
                 display: inline-flex;
                 align-items: center;
-                min-height: 24px;
+                min-height: 22px;
                 padding: 0 8px;
                 border-radius: 999px;
-                background: #fff7ed;
+                background: #ffedd5;
                 color: #c2410c;
-                font-size: 12px;
+                font-size: 11.5px;
                 font-weight: 700;
             }
             .noexe-empty {
                 padding: 28px;
                 text-align: center;
-                color: #6b7280;
+                color: #64748b;
                 border: 1px dashed #cbd5e1;
-                border-radius: 8px;
+                border-radius: 10px;
                 background: #fff;
             }
             .noexe-textarea {
@@ -770,10 +1057,21 @@ function ensureNoExeConfigButton() {
                 resize: vertical;
                 font-family: Consolas, "SFMono-Regular", monospace;
             }
+            .noexe-section-card {
+                margin-bottom: 12px;
+                padding: 14px 16px;
+                border: 1px solid #e2e8f0;
+                border-radius: 10px;
+                background: #fff;
+            }
+            .noexe-section-card.is-danger {
+                border-color: #fecaca;
+                background: #fffafa;
+            }
             .noexe-section-title {
-                margin: 14px 0 8px;
-                color: #374151;
-                font-size: 13px;
+                margin: 0 0 8px;
+                color: #1e293b;
+                font-size: 13.5px;
                 font-weight: 700;
             }
 
@@ -1071,7 +1369,9 @@ function ensureNoExeConfigButton() {
 
             @media (max-width: 640px) {
                 .noexe-panel { width: 100vw; }
+                .noexe-head, .noexe-tabs, .noexe-footer, .noexe-confirm-bar { padding-left: 12px; padding-right: 12px; }
                 .noexe-body { padding: 12px; }
+                .noexe-grid { grid-template-columns: 1fr; }
                 .noexe-generator-row { grid-template-columns: 1fr; }
                 .noexe-price-list { grid-template-columns: 1fr; }
                 .noexe-table { min-width: 680px; }
@@ -1109,12 +1409,8 @@ function ensureNoExeConfigButton() {
     root.querySelector(".noexe-log-fab").addEventListener("click", noExeOpenLogPanel);
     root.querySelector(".noexe-dock-toggle").addEventListener("click", noExeToggleDockCollapsed);
     noExeBindDockDrag(root.querySelector(".noexe-dock"), root.querySelector(".noexe-dock-header"));
-    root.querySelector(".noexe-mask").addEventListener("click", function(event) {
-        if (event.target.classList.contains("noexe-mask")) noExeCloseUi();
-    });
-    root.querySelector(".noexe-log-mask").addEventListener("click", function(event) {
-        if (event.target.classList.contains("noexe-log-mask")) noExeCloseLogPanel();
-    });
+    noExeBindSafeMaskClose(root.querySelector(".noexe-mask"), noExeRequestCloseUi);
+    noExeBindSafeMaskClose(root.querySelector(".noexe-log-mask"), noExeCloseLogPanel);
     root.addEventListener("click", noExeHandleClick);
     root.addEventListener("click", noExeHandleLogClick);
     root.addEventListener("change", noExeHandleChange);
@@ -1559,65 +1855,247 @@ async function openNoExeConfigPanel() {
     window.dispatchEvent(new CustomEvent(NOEXE_UI_OPEN_EVENT));
 }
 
+function noExeBindSafeMaskClose(maskEl, onClose) {
+    if (!maskEl || typeof onClose !== "function") return;
+    let pointerStartedOnMask = false;
+    let pointerEndedOutsideMask = false;
+    let startX = 0;
+    let startY = 0;
+    let moved = false;
+    const onPointerStart = function(event) {
+        if (typeof event.button === "number" && event.button !== 0) {
+            pointerStartedOnMask = false;
+            return;
+        }
+        pointerStartedOnMask = event.target === maskEl;
+        pointerEndedOutsideMask = false;
+        moved = false;
+        startX = Number(event.clientX) || 0;
+        startY = Number(event.clientY) || 0;
+    };
+    const onPointerEnd = function(event) {
+        if (event.target !== maskEl) pointerEndedOutsideMask = true;
+        if (Math.hypot((Number(event.clientX) || 0) - startX, (Number(event.clientY) || 0) - startY) > 6) {
+            moved = true;
+        }
+    };
+    maskEl.addEventListener("pointerdown", onPointerStart);
+    maskEl.addEventListener("mousedown", onPointerStart);
+    maskEl.addEventListener("pointerup", onPointerEnd);
+    maskEl.addEventListener("mouseup", onPointerEnd);
+    maskEl.addEventListener("click", function(event) {
+        const shouldClose = pointerStartedOnMask && !pointerEndedOutsideMask && !moved && event.target === maskEl;
+        pointerStartedOnMask = false;
+        pointerEndedOutsideMask = false;
+        moved = false;
+        if (!shouldClose) return;
+        const rootNode = typeof maskEl.getRootNode === "function" ? maskEl.getRootNode() : null;
+        const rootSelection = rootNode && typeof rootNode.getSelection === "function" ? rootNode.getSelection() : null;
+        if (rootSelection && String(rootSelection.toString() || "").trim()) return;
+        const selection = typeof window.getSelection === "function" ? window.getSelection() : null;
+        if (selection && String(selection.toString() || "").trim()) return;
+        onClose();
+    });
+}
+
 async function noExeOpenUi() {
     ensureNoExeConfigButton();
     if (!noExeUiContext) return;
     noExeUiContext.config = await loadNoExeConfig();
+    noExeUiContext.state.pendingConfirm = null;
     noExeUiContext.root.querySelector(".noexe-mask").hidden = false;
     noExeRenderPanel();
 }
 
 function noExeCloseUi() {
     if (!noExeUiContext) return;
+    noExeUiContext.state.pendingConfirm = null;
     noExeUiContext.root.querySelector(".noexe-mask").hidden = true;
 }
 
-function noExeRenderPanel() {
+function noExeRequestCloseUi() {
+    if (!noExeUiContext) return;
+    const dirtyCount = getNoExeDirtyDraftList().length;
+    if (dirtyCount > 0) {
+        noExeShowConfirm({
+            message: "还有 " + dirtyCount + " 个规格的修改尚未保存，确定放弃并关闭配置窗口？",
+            confirmText: "放弃并关闭",
+            danger: true,
+            onConfirm: function() {
+                noExeUiContext.state.priceDrafts = {};
+                noExeCloseUi();
+            }
+        });
+        return;
+    }
+    noExeCloseUi();
+}
+
+function noExeShowConfirm(options) {
+    if (!noExeUiContext) return;
+    noExeUiContext.state.pendingConfirm = options || null;
+    noExeRenderPanel({ preserveScroll: true });
+}
+
+function noExeClearConfirm() {
+    if (!noExeUiContext || !noExeUiContext.state.pendingConfirm) return;
+    noExeUiContext.state.pendingConfirm = null;
+    noExeRenderPanel({ preserveScroll: true });
+}
+
+function formatNoExeYuan(fenValue) {
+    const text = String(fenValue === undefined || fenValue === null ? "" : fenValue).trim();
+    if (!text) return "";
+    const num = Number(text);
+    if (!Number.isFinite(num) || !Number.isInteger(num)) return "格式错误";
+    return "¥" + (num / 100).toFixed(2);
+}
+
+function formatNoExeSpecSummary(prices) {
+    const list = Array.isArray(prices) ? prices : [];
+    const nums = list.map(function(item) { return Number(String(item).trim()); }).filter(function(num) {
+        return Number.isFinite(num) && Number.isInteger(num);
+    });
+    if (!nums.length) return list.length + " 轮";
+    const first = (nums[0] / 100).toFixed(2);
+    const last = (nums[nums.length - 1] / 100).toFixed(2);
+    return nums.length === 1
+        ? "1 轮 · ¥" + first
+        : nums.length + " 轮 · ¥" + first + "→" + last;
+}
+
+function getNoExeTotalSpecCount(config) {
+    const priceConfig = (config && config.priceReviewConfig) || {};
+    return NOEXE_PRICE_GROUPS.reduce(function(sum, info) {
+        const group = priceConfig[info.key];
+        return sum + (group && typeof group === "object" ? Object.keys(group).length : 0);
+    }, 0);
+}
+
+function getNoExeDirtyDraftList() {
+    if (!noExeUiContext || !noExeUiContext.config || !noExeUiContext.state.priceDrafts) return [];
+    const config = noExeUiContext.config;
+    const result = [];
+    Object.keys(noExeUiContext.state.priceDrafts).forEach(function(groupKey) {
+        const groupDrafts = noExeUiContext.state.priceDrafts[groupKey] || {};
+        const group = (config.priceReviewConfig && config.priceReviewConfig[groupKey]) || {};
+        Object.keys(groupDrafts).forEach(function(specKey) {
+            if (!Object.prototype.hasOwnProperty.call(group, specKey)) return;
+            const draft = groupDrafts[specKey];
+            if (isNoExeSpecDraftDirty(draft, specKey, group[specKey])) {
+                result.push({ groupKey, specKey, draft });
+            }
+        });
+    });
+    return result;
+}
+
+function noExeUpdateDirtyControls() {
+    if (!noExeUiContext || !noExeUiContext.root) return;
+    const dirtyCount = getNoExeDirtyDraftList().length;
+    const banner = noExeUiContext.root.querySelector("[data-dirty-banner]");
+    const bannerCount = noExeUiContext.root.querySelector("[data-dirty-count]");
+    if (banner) banner.hidden = dirtyCount === 0;
+    if (bannerCount) bannerCount.textContent = String(dirtyCount);
+    const footerSaveBtn = noExeUiContext.root.querySelector('[data-action="save-all-drafts-footer"]');
+    if (footerSaveBtn) {
+        footerSaveBtn.hidden = dirtyCount === 0;
+        footerSaveBtn.textContent = "保存全部修改 (" + dirtyCount + ")";
+    }
+}
+
+function noExeRenderPanel(options) {
     const context = noExeUiContext;
+    if (!context || !context.root) return;
+    const opts = options || {};
+    const prevBody = context.root.querySelector(".noexe-body");
+    const prevScrollTop = opts.preserveScroll !== false && prevBody ? prevBody.scrollTop : 0;
+
     const config = normalizeNoExeConfig(context.config || cloneNoExe(NOEXE_DEFAULT_CONFIG));
     context.config = config;
+    const totalSpecs = getNoExeTotalSpecCount(config);
+    const mallCount = Array.isArray(config.malls) ? config.malls.length : 0;
+    const dirtyCount = getNoExeDirtyDraftList().length;
+    const pendingConfirm = context.state.pendingConfirm;
     const bodyHtml = context.state.tab === "malls"
         ? renderNoExeMalls(config)
         : context.state.tab === "prices"
             ? renderNoExePrices(config)
             : renderNoExeAdvanced(config);
 
+    const statusTone = context.state.statusTone || "ok";
+    const statusClass = statusTone === "error"
+        ? "is-error"
+        : statusTone === "warn"
+            ? "is-warn"
+            : statusTone === "muted"
+                ? "is-muted"
+                : "";
+
     context.root.querySelector(".noexe-panel-content").innerHTML = `
         <div class="noexe-head">
-            <div>
-                <div class="noexe-title">自改版配置</div>
-                <div class="noexe-subtitle">配置双写到脚本存储和页面本地备份，不依赖下载器 EXE；UI ${escapeNoExe(NOEXE_UI_VERSION)}</div>
+            <div class="noexe-head-meta">
+                <div class="noexe-title-row">
+                    <span class="noexe-title">自改版配置</span>
+                    <span class="noexe-version-pill">v${escapeNoExe(NOEXE_UI_VERSION)}</span>
+                </div>
+                <div class="noexe-subtitle">配置自动双写脚本存储与本地备份，拖拽框选复制不会误关窗口</div>
             </div>
-            <button class="noexe-icon-btn" type="button" data-action="close">×</button>
+            <button class="noexe-icon-btn" type="button" data-action="close" title="关闭">×</button>
         </div>
         <div class="noexe-tabs">
-            ${renderNoExeTab("prices", "阶梯核价")}
-            ${renderNoExeTab("advanced", "导入导出")}
-            ${renderNoExeTab("malls", "店铺")}
+            <div class="noexe-tabs-left">
+                ${renderNoExeTab("prices", "阶梯核价", totalSpecs)}
+                ${renderNoExeTab("malls", "店铺设置", mallCount)}
+                ${renderNoExeTab("advanced", "导入导出")}
+            </div>
         </div>
+        ${pendingConfirm ? `
+            <div class="noexe-confirm-bar ${pendingConfirm.danger ? "is-danger" : ""}" data-confirm-bar>
+                <span class="noexe-confirm-msg">${escapeNoExe(pendingConfirm.message)}</span>
+                <div class="noexe-confirm-actions">
+                    <button class="noexe-btn ${pendingConfirm.danger ? "accent" : ""}" type="button" data-action="confirm-yes">${escapeNoExe(pendingConfirm.confirmText || "确认")}</button>
+                    <button class="noexe-btn secondary" type="button" data-action="confirm-no">取消</button>
+                </div>
+            </div>
+        ` : ""}
         <div class="noexe-body">${bodyHtml}</div>
         <div class="noexe-footer">
-            <span class="noexe-status">${escapeNoExe(context.state.status || "未修改")}</span>
-            <button class="noexe-btn secondary" type="button" data-action="close">关闭</button>
+            <span class="noexe-status ${statusClass}">${escapeNoExe(context.state.status || "就绪")}</span>
+            <div class="noexe-footer-actions">
+                <button class="noexe-btn accent" type="button" data-action="save-all-drafts-footer" ${dirtyCount > 0 ? "" : "hidden"}>保存全部修改 (${dirtyCount})</button>
+                <button class="noexe-btn secondary" type="button" data-action="close">关闭</button>
+            </div>
         </div>
     `;
+
+    const nextBody = context.root.querySelector(".noexe-body");
+    if (nextBody && prevScrollTop > 0) nextBody.scrollTop = prevScrollTop;
 }
 
-function renderNoExeTab(tab, label) {
-    return `<button class="noexe-tab ${noExeUiContext.state.tab === tab ? "is-active" : ""}" type="button" data-action="switch-tab" data-tab="${tab}">${label}</button>`;
+function renderNoExeTab(tab, label, count) {
+    const badge = typeof count === "number" ? `<span class="noexe-count-pill">${count}</span>` : "";
+    return `<button class="noexe-tab ${noExeUiContext.state.tab === tab ? "is-active" : ""}" type="button" data-action="switch-tab" data-tab="${tab}"><span>${label}</span>${badge}</button>`;
 }
 
 function renderNoExeMalls(config) {
     const currentMallId = localStorage.getItem("agentseller-mall-info-id") || "";
+    const hasCurrentMall = !!currentMallId && config.malls.some(function(mall) {
+        return String(mall.mallId) === String(currentMallId);
+    });
     const duplicates = getNoExeDuplicateMallIds(config.malls);
     const rows = config.malls.map(function(mall, index) {
         const mallId = mall.mallId === undefined || mall.mallId === null ? "" : String(mall.mallId);
+        const isCurrent = !!currentMallId && mallId === String(currentMallId);
         const multiple = config.priceReviewConfig.priceMultiple && config.priceReviewConfig.priceMultiple[mallId] !== undefined
             ? config.priceReviewConfig.priceMultiple[mallId]
             : "";
         return `
-            <tr>
-                <td><input class="noexe-input ${duplicates.has(mallId) ? "is-error" : ""}" data-change="mall-id" data-index="${index}" value="${escapeNoExeAttr(mallId)}" placeholder="mallId"></td>
+            <tr class="${isCurrent ? "is-current-mall" : ""}">
+                <td>
+                    <input class="noexe-input ${duplicates.has(mallId) ? "is-error" : ""}" data-change="mall-id" data-index="${index}" value="${escapeNoExeAttr(mallId)}" placeholder="mallId">
+                    ${isCurrent ? `<span class="noexe-mall-tag">当前页面店铺</span>` : ""}
+                </td>
                 <td><input class="noexe-input" data-change="mall-name" data-index="${index}" value="${escapeNoExeAttr(mall.mallName || "")}" placeholder="店铺名"></td>
                 <td>
                     <label class="noexe-switch">
@@ -1633,10 +2111,14 @@ function renderNoExeMalls(config) {
     }).join("");
 
     return `
-        <div class="noexe-toolbar">
-            <button class="noexe-btn" type="button" data-action="add-current-mall">添加当前店铺</button>
-            <button class="noexe-btn secondary" type="button" data-action="add-mall">新增空店铺</button>
-            <span class="noexe-note">当前页面 mallId：${escapeNoExe(currentMallId || "未读取到")}</span>
+        <div class="noexe-toolbar-card">
+            <div class="noexe-toolbar-row">
+                <div class="noexe-toolbar-actions">
+                    <button class="noexe-btn" type="button" data-action="add-current-mall" ${!currentMallId || hasCurrentMall ? "disabled" : ""}>${hasCurrentMall ? "当前店铺已添加" : "添加当前店铺"}</button>
+                    <button class="noexe-btn secondary" type="button" data-action="add-mall">新增空店铺</button>
+                </div>
+                <span class="noexe-note">当前页面 mallId：<strong>${escapeNoExe(currentMallId || "未读取到")}</strong></span>
+            </div>
         </div>
         <div class="noexe-table-wrap">
             <table class="noexe-table">
@@ -1644,81 +2126,143 @@ function renderNoExeMalls(config) {
                     <tr>
                         <th style="width: 210px;">mallId</th>
                         <th>店铺名</th>
-                        <th style="width: 150px;">类型</th>
-                        <th style="width: 150px;">价格倍率</th>
-                        <th style="width: 90px;">操作</th>
+                        <th style="width: 140px;">托管类型</th>
+                        <th style="width: 140px;">价格倍率</th>
+                        <th style="width: 86px;">操作</th>
                     </tr>
                 </thead>
-                <tbody>${rows || `<tr><td colspan="5"><div class="noexe-empty">还没有店铺配置</div></td></tr>`}</tbody>
+                <tbody>${rows || `<tr><td colspan="5"><div class="noexe-empty">还没有店铺配置，点击上方“添加当前店铺”快速加入</div></td></tr>`}</tbody>
             </table>
         </div>
-        <div class="noexe-note" style="margin-top:10px;">价格倍率留空表示 1.0；mallId 重复会标红。</div>
+        <div class="noexe-note" style="margin-top:10px;">修改输入框后失焦或按回车自动保存；价格倍率留空默认为 1.0；重复的 mallId 会标红提示。</div>
     `;
+}
+
+function getNoExeFilteredSpecEntries(config) {
+    const state = noExeUiContext.state;
+    const groupKey = state.group || "normal";
+    const group = (config.priceReviewConfig && config.priceReviewConfig[groupKey]) || {};
+    const allEntries = Object.entries(group);
+    const search = (state.search || "").trim().toLowerCase();
+    const entries = !search ? allEntries : allEntries.filter(function(entry) {
+        return entry[0].toLowerCase().indexOf(search) >= 0;
+    });
+    return { groupKey, group, allEntries, entries, search };
+}
+
+function renderNoExeSpecListHtml(config) {
+    const info = getNoExeFilteredSpecEntries(config);
+    if (!info.entries.length) {
+        return info.search
+            ? `<div class="noexe-empty">未找到包含“${escapeNoExe(noExeUiContext.state.search)}”的规格</div>`
+            : `<div class="noexe-empty">当前分组还没有规格，可点上方“新增规格”或展开“自动生成阶梯价”批量创建</div>`;
+    }
+    return `<div class="noexe-grid">${info.entries.map(function(entry) {
+        return renderNoExeSpecCard(entry[0], entry[1]);
+    }).join("")}</div>`;
+}
+
+function noExeUpdatePriceListInPlace() {
+    if (!noExeUiContext || !noExeUiContext.root || !noExeUiContext.config) return;
+    const wrap = noExeUiContext.root.querySelector("[data-spec-list-wrap]");
+    if (!wrap) return;
+    const info = getNoExeFilteredSpecEntries(noExeUiContext.config);
+    wrap.innerHTML = renderNoExeSpecListHtml(noExeUiContext.config);
+    const meta = noExeUiContext.root.querySelector("[data-search-meta]");
+    if (meta) {
+        meta.textContent = info.search
+            ? "匹配 " + info.entries.length + " / " + info.allEntries.length + " 个规格"
+            : "共 " + info.allEntries.length + " 个规格";
+    }
+    const clearBtn = noExeUiContext.root.querySelector('[data-action="clear-price-search"]');
+    if (clearBtn) clearBtn.hidden = !String(noExeUiContext.state.search || "");
 }
 
 function renderNoExePrices(config) {
     const state = noExeUiContext.state;
     const groupKey = state.group || "normal";
-    const group = config.priceReviewConfig[groupKey] || {};
+    const info = getNoExeFilteredSpecEntries(config);
     const generator = getNoExeGeneratorState();
     const generatorPreview = renderNoExeGeneratorPreview();
     const generatorSpecNamesText = getNoExeGeneratorSpecNamesText(generator);
     const generatorSpecNames = parseNoExeBatchSpecNames(generatorSpecNamesText);
     const isGeneratorBatchMode = generatorSpecNames.length > 1;
-    const search = (state.search || "").trim().toLowerCase();
-    const entries = Object.entries(group).filter(function(entry) {
-        return !search || entry[0].toLowerCase().indexOf(search) >= 0;
-    });
+    const generatorOpen = !!state.generatorOpen;
+    const dirtyCount = getNoExeDirtyDraftList().length;
 
     return `
-        <div class="noexe-toolbar">
-            ${NOEXE_PRICE_GROUPS.map(function(groupInfo) {
-                return `<button class="noexe-segment ${groupKey === groupInfo.key ? "is-active" : ""}" type="button" data-action="switch-group" data-group="${groupInfo.key}">${groupInfo.label}</button>`;
-            }).join("")}
-            <button class="noexe-btn" type="button" data-action="add-spec">新增规格</button>
-            <button class="noexe-btn secondary" type="button" data-action="paste-spec">粘贴规格</button>
+        <div class="noexe-dirty-banner" data-dirty-banner ${dirtyCount > 0 ? "" : "hidden"}>
+            <span>当前有 <strong data-dirty-count>${dirtyCount}</strong> 个规格有未保存修改</span>
+            <div class="noexe-dirty-banner-actions">
+                <button class="noexe-btn accent" type="button" data-action="save-all-drafts">保存全部修改</button>
+                <button class="noexe-btn secondary" type="button" data-action="discard-all-drafts">全部撤销</button>
+            </div>
         </div>
-        <div class="noexe-toolbar">
-            <label style="width:170px;">
-                <span class="noexe-note">最大核价次数</span>
-                <input class="noexe-input" type="number" min="1" step="1" data-change="max-try" value="${escapeNoExeAttr(config.priceReviewConfig.maxTryCount || "")}" placeholder="默认 10">
-            </label>
-            <label style="flex:1; min-width:220px;">
-                <span class="noexe-note">搜索规格</span>
-                <input class="noexe-input" data-input="price-search" value="${escapeNoExeAttr(state.search || "")}" placeholder="输入颜色、尺码或关键词">
-            </label>
-            <span class="noexe-note">报价单位：分；每个数字是一轮报价。</span>
+        <div class="noexe-toolbar-card">
+            <div class="noexe-toolbar-row">
+                <div class="noexe-group-bar">
+                    ${NOEXE_PRICE_GROUPS.map(function(groupInfo) {
+                        const cnt = Object.keys((config.priceReviewConfig && config.priceReviewConfig[groupInfo.key]) || {}).length;
+                        return `<button class="noexe-segment ${groupKey === groupInfo.key ? "is-active" : ""}" type="button" data-action="switch-group" data-group="${groupInfo.key}"><span>${groupInfo.label}</span><span class="noexe-count-pill">${cnt}</span></button>`;
+                    }).join("")}
+                </div>
+                <div class="noexe-toolbar-actions">
+                    <button class="noexe-btn" type="button" data-action="add-spec">+ 新增规格</button>
+                    <button class="noexe-btn secondary" type="button" data-action="paste-spec">粘贴规格</button>
+                </div>
+            </div>
+            <div class="noexe-toolbar-row">
+                <div class="noexe-field" style="width: 140px; flex: 0 0 auto;">
+                    <span class="noexe-field-label">最大核价次数</span>
+                    <input class="noexe-input" type="number" min="1" step="1" data-change="max-try" value="${escapeNoExeAttr(config.priceReviewConfig.maxTryCount || "")}" placeholder="默认 10">
+                </div>
+                <div class="noexe-field" style="flex: 1; min-width: 220px;">
+                    <span class="noexe-field-label">搜索规格（实时筛选，不丢光标）</span>
+                    <div class="noexe-search-wrap">
+                        <input class="noexe-input" data-input="price-search" value="${escapeNoExeAttr(state.search || "")}" placeholder="输入颜色、尺码或关键词">
+                        <button class="noexe-search-clear" type="button" data-action="clear-price-search" title="清空搜索" ${state.search ? "" : "hidden"}>×</button>
+                    </div>
+                </div>
+                <span class="noexe-search-meta" data-search-meta>${info.search ? "匹配 " + info.entries.length + " / " + info.allEntries.length + " 个规格" : "共 " + info.allEntries.length + " 个规格"}</span>
+            </div>
+            <div class="noexe-note">报价存储单位为<strong>分</strong>，每轮右侧实时显示对应人民币（元），修改后点击“保存修改”或“保存全部修改”生效。</div>
         </div>
         <div class="noexe-generator">
-            <div class="noexe-generator-title">自动生成阶梯价</div>
-            <div class="noexe-generator-row">
-                <label class="noexe-generator-spec-list">
-                    <span class="noexe-note">规格名（一行一个；填一行就是单个规格）</span>
-                    <textarea class="noexe-textarea" data-input="generator-spec-names" placeholder="如：&#10;黑色-S&#10;黑色-M&#10;黑色-L">${escapeNoExe(generatorSpecNamesText)}</textarea>
-                </label>
-                <label>
-                    <span class="noexe-note">最大价（第 1 轮，元）</span>
-                    <input class="noexe-input" data-input="generator-max" value="${escapeNoExeAttr(generator.maxPrice)}" placeholder="如 13.5">
-                </label>
-                <label>
-                    <span class="noexe-note">最小价（最后一轮，元）</span>
-                    <input class="noexe-input" data-input="generator-min" value="${escapeNoExeAttr(generator.minPrice)}" placeholder="如 8.5">
-                </label>
-                <label>
-                    <span class="noexe-note">轮次</span>
-                    <input class="noexe-input" type="number" min="1" step="1" data-input="generator-rounds" value="${escapeNoExeAttr(generator.rounds)}" placeholder="如 8">
-                </label>
+            <div class="noexe-generator-head" data-action="toggle-generator">
+                <div class="noexe-generator-title">
+                    <span>自动生成阶梯价</span>
+                    <span class="noexe-note">支持单规格或批量多行生成</span>
+                </div>
+                <span class="noexe-mini text">${generatorOpen ? "收起 ▴" : "展开 ▾"}</span>
             </div>
-            <div class="noexe-generator-actions">
-                <button class="noexe-btn" type="button" data-action="save-generator-new">${isGeneratorBatchMode ? "批量保存同价规格" : "保存为新规格"}</button>
-                <button class="noexe-btn secondary" type="button" data-action="save-generator-overwrite" ${isGeneratorBatchMode ? "disabled" : ""}>覆盖已有规格</button>
-                <button class="noexe-btn secondary" type="button" data-action="save-generator-copy" ${isGeneratorBatchMode ? "disabled" : ""}>另存为副本</button>
+            <div class="noexe-generator-body" ${generatorOpen ? "" : "hidden"}>
+                <div class="noexe-generator-row">
+                    <label class="noexe-generator-spec-list">
+                        <span class="noexe-note">规格名（一行一个；填一行就是单个规格）</span>
+                        <textarea class="noexe-textarea" data-input="generator-spec-names" placeholder="如：&#10;黑色-S&#10;黑色-M&#10;黑色-L">${escapeNoExe(generatorSpecNamesText)}</textarea>
+                    </label>
+                    <label>
+                        <span class="noexe-note">最大价（第 1 轮，元）</span>
+                        <input class="noexe-input" data-input="generator-max" value="${escapeNoExeAttr(generator.maxPrice)}" placeholder="如 13.5">
+                    </label>
+                    <label>
+                        <span class="noexe-note">最小价（最后一轮，元）</span>
+                        <input class="noexe-input" data-input="generator-min" value="${escapeNoExeAttr(generator.minPrice)}" placeholder="如 8.5">
+                    </label>
+                    <label>
+                        <span class="noexe-note">轮次</span>
+                        <input class="noexe-input" type="number" min="1" step="1" data-input="generator-rounds" value="${escapeNoExeAttr(generator.rounds)}" placeholder="如 8">
+                    </label>
+                </div>
+                <div class="noexe-generator-actions">
+                    <button class="noexe-btn" type="button" data-action="save-generator-new">${isGeneratorBatchMode ? "批量保存同价规格" : "保存为新规格"}</button>
+                    <button class="noexe-btn secondary" type="button" data-action="save-generator-overwrite" ${isGeneratorBatchMode ? "disabled" : ""}>覆盖已有规格</button>
+                    <button class="noexe-btn secondary" type="button" data-action="save-generator-copy" ${isGeneratorBatchMode ? "disabled" : ""}>另存为副本</button>
+                </div>
+                <div class="noexe-generator-preview ${generatorPreview.isError ? "is-error" : ""}" data-generator-preview>${generatorPreview.html}</div>
             </div>
-            <div class="noexe-generator-preview ${generatorPreview.isError ? "is-error" : ""}" data-generator-preview>${generatorPreview.html}</div>
         </div>
-        ${entries.length ? `<div class="noexe-grid">${entries.map(function(entry) {
-            return renderNoExeSpecCard(entry[0], entry[1]);
-        }).join("")}</div>` : `<div class="noexe-empty">当前分组没有规格，或搜索无结果。</div>`}
+        <div class="noexe-spec-list-wrap" data-spec-list-wrap>${renderNoExeSpecListHtml(config)}</div>
     `;
 }
 
@@ -1728,32 +2272,40 @@ function renderNoExeSpecCard(specName, prices) {
     const isDirty = isNoExeSpecDraftDirty(draft, specName, prices);
     const key = encodeURIComponent(specName);
     const priceInputs = (draft.prices || []).map(function(price, index) {
+        const yuan = formatNoExeYuan(price);
+        const isInvalid = yuan === "格式错误";
         return `
             <div class="noexe-price-item">
                 <span class="noexe-round">${index + 1}</span>
-                <input class="noexe-input" type="number" step="1" data-input="spec-draft-price" data-key="${key}" data-index="${index}" value="${escapeNoExeAttr(price)}">
-                <button class="noexe-mini" type="button" data-action="delete-price-draft" data-key="${key}" data-index="${index}">×</button>
+                <input class="noexe-input ${isInvalid ? "is-error" : ""}" type="number" step="1" data-input="spec-draft-price" data-key="${key}" data-index="${index}" value="${escapeNoExeAttr(price)}">
+                <span class="noexe-price-yuan ${isInvalid ? "is-error" : ""}" data-price-yuan>${escapeNoExe(yuan)}</span>
+                <button class="noexe-mini" type="button" data-action="delete-price-draft" data-key="${key}" data-index="${index}" title="删除该轮">×</button>
             </div>
         `;
     }).join("");
 
     return `
-        <article class="noexe-card">
+        <article class="noexe-card ${isDirty ? "is-dirty" : ""}" data-spec-key="${key}">
             <div class="noexe-card-head">
-                <input class="noexe-input" data-input="spec-draft-name" data-key="${key}" value="${escapeNoExeAttr(draft.specName)}" placeholder="规格名">
+                <div class="noexe-card-name-row">
+                    <input class="noexe-input" data-input="spec-draft-name" data-key="${key}" value="${escapeNoExeAttr(draft.specName)}" placeholder="规格名">
+                    <span class="noexe-card-summary" data-card-summary>${escapeNoExe(formatNoExeSpecSummary(draft.prices))}</span>
+                </div>
                 <div class="noexe-card-actions">
                     ${isDirty ? `<span class="noexe-draft-badge">未保存</span>` : ""}
                     <button class="noexe-mini text primary" type="button" data-action="save-spec-draft" data-key="${key}" ${isDirty ? "" : "disabled"}>保存修改</button>
                     <button class="noexe-mini text" type="button" data-action="reset-spec-draft" data-key="${key}" ${isDirty ? "" : "disabled"}>撤销</button>
                     <button class="noexe-mini text" type="button" data-action="copy-spec" data-key="${key}">复制</button>
                     <button class="noexe-mini text" type="button" data-action="duplicate-spec" data-key="${key}">复制新增</button>
-                    <button class="noexe-danger-btn" type="button" data-action="delete-spec" data-key="${key}">删除</button>
+                    <button class="noexe-mini text danger" type="button" data-action="delete-spec" data-key="${key}">删除</button>
                 </div>
             </div>
             <div class="noexe-price-list">
                 ${priceInputs}
+            </div>
+            <div class="noexe-card-foot">
                 <button class="noexe-mini text primary" type="button" data-action="generate-spec" data-key="${key}">填入生成价</button>
-                <button class="noexe-mini text" type="button" data-action="add-price-draft" data-key="${key}">+ 一轮</button>
+                <button class="noexe-mini text" type="button" data-action="add-price-draft" data-key="${key}">+ 增加一轮</button>
             </div>
         </article>
     `;
@@ -1762,40 +2314,80 @@ function renderNoExeSpecCard(specName, prices) {
 function renderNoExeAdvanced(config) {
     const exportText = JSON.stringify(config, null, 2);
     return `
-        <div class="noexe-section-title">导出配置</div>
-        <textarea class="noexe-textarea" readonly>${escapeNoExe(exportText)}</textarea>
-        <div class="noexe-toolbar" style="margin-top:10px;">
-            <button class="noexe-btn" type="button" data-action="copy-export">复制 JSON</button>
+        <div class="noexe-section-card">
+            <div class="noexe-section-title">导出配置（JSON）</div>
+            <textarea class="noexe-textarea" data-export-json readonly>${escapeNoExe(exportText)}</textarea>
+            <div class="noexe-toolbar" style="margin-top:10px; margin-bottom:0;">
+                <button class="noexe-btn" type="button" data-action="copy-export">一键复制 JSON</button>
+                <button class="noexe-btn secondary" type="button" data-action="select-export">全选文本</button>
+            </div>
         </div>
 
-        <div class="noexe-section-title">导入配置</div>
-        <textarea class="noexe-textarea" data-input="import-json" placeholder="把导出的 JSON 粘贴到这里">${escapeNoExe(noExeUiContext.state.importText || "")}</textarea>
-        <div class="noexe-toolbar" style="margin-top:10px;">
-            <button class="noexe-btn" type="button" data-action="import-overwrite">覆盖导入</button>
-            <button class="noexe-btn secondary" type="button" data-action="import-merge">合并导入</button>
+        <div class="noexe-section-card">
+            <div class="noexe-section-title">导入配置</div>
+            <textarea class="noexe-textarea" data-input="import-json" placeholder="把导出的 JSON 粘贴到这里">${escapeNoExe(noExeUiContext.state.importText || "")}</textarea>
+            <div class="noexe-toolbar" style="margin-top:10px; margin-bottom:0;">
+                <button class="noexe-btn secondary" type="button" data-action="import-merge">合并导入（保留现有）</button>
+                <button class="noexe-btn" type="button" data-action="import-overwrite">覆盖导入</button>
+            </div>
         </div>
 
-        <div class="noexe-section-title">危险操作</div>
-        <button class="noexe-danger-btn" type="button" data-action="reset-default">重置为脚本内置配置</button>
+        <div class="noexe-section-card is-danger">
+            <div class="noexe-section-title">危险操作</div>
+            <div class="noexe-note" style="margin-bottom:10px;">重置会清空当前所有店铺和阶梯核价配置，建议先复制上方 JSON 备份。</div>
+            <button class="noexe-danger-btn" type="button" data-action="reset-default">重置为脚本内置配置</button>
+        </div>
     `;
 }
 
 async function noExeHandleClick(event) {
     const button = event.target.closest("[data-action]");
     if (!button || !noExeUiContext) return;
+    if (!button.closest(".noexe-panel-content")) return;
     const action = button.dataset.action;
     const config = noExeUiContext.config;
 
-    if (action === "close") return noExeCloseUi();
+    if (action === "confirm-yes") {
+        const pending = noExeUiContext.state.pendingConfirm;
+        noExeUiContext.state.pendingConfirm = null;
+        if (pending && typeof pending.onConfirm === "function") {
+            await pending.onConfirm();
+        } else {
+            noExeRenderPanel({ preserveScroll: true });
+        }
+        return;
+    }
+    if (action === "confirm-no") {
+        noExeClearConfirm();
+        return;
+    }
+    if (action === "close") return noExeRequestCloseUi();
     if (action === "switch-tab") {
         noExeUiContext.state.tab = button.dataset.tab;
-        noExeRenderPanel();
+        noExeUiContext.state.pendingConfirm = null;
+        noExeRenderPanel({ preserveScroll: false });
         return;
     }
     if (action === "switch-group") {
         noExeUiContext.state.group = button.dataset.group;
         noExeUiContext.state.search = "";
-        noExeRenderPanel();
+        noExeUiContext.state.pendingConfirm = null;
+        noExeRenderPanel({ preserveScroll: false });
+        return;
+    }
+    if (action === "clear-price-search") {
+        noExeUiContext.state.search = "";
+        const searchInput = noExeUiContext.root.querySelector('[data-input="price-search"]');
+        if (searchInput) {
+            searchInput.value = "";
+            searchInput.focus();
+        }
+        noExeUpdatePriceListInPlace();
+        return;
+    }
+    if (action === "toggle-generator") {
+        noExeUiContext.state.generatorOpen = !noExeUiContext.state.generatorOpen;
+        noExeRenderPanel({ preserveScroll: true });
         return;
     }
     if (action === "add-mall") {
@@ -1805,21 +2397,33 @@ async function noExeHandleClick(event) {
     }
     if (action === "add-current-mall") {
         const currentMallId = localStorage.getItem("agentseller-mall-info-id") || "";
-        if (!currentMallId) return alert("当前页面没有读取到 mallId");
-        if (config.malls.some(function(mall) { return String(mall.mallId) === String(currentMallId); })) {
-            return alert("当前店铺已经在配置里");
+        if (!currentMallId) {
+            noExeSetStatus("当前页面没有读取到 mallId", "warn");
+            return;
         }
-        config.malls.push({ mallId: Number(currentMallId), mallName: "当前店铺", isSemiHosted: false });
+        if (config.malls.some(function(mall) { return String(mall.mallId) === String(currentMallId); })) {
+            noExeSetStatus("当前店铺已经在配置里", "warn");
+            return;
+        }
+        config.malls.push({ mallId: /^\d+$/.test(currentMallId) ? Number(currentMallId) : currentMallId, mallName: "当前店铺", isSemiHosted: false });
         await saveNoExeConfig(config);
         return;
     }
     if (action === "delete-mall") {
         const index = Number(button.dataset.index);
         const mall = config.malls[index];
-        if (!mall || !confirm("确定删除这个店铺配置？")) return;
-        if (config.priceReviewConfig.priceMultiple) delete config.priceReviewConfig.priceMultiple[String(mall.mallId)];
-        config.malls.splice(index, 1);
-        await saveNoExeConfig(config);
+        if (!mall) return;
+        const label = (mall.mallName || "未命名店铺") + (mall.mallId ? " (" + mall.mallId + ")" : "");
+        noExeShowConfirm({
+            message: "确定删除店铺配置：" + label + "？",
+            confirmText: "确认删除",
+            danger: true,
+            onConfirm: async function() {
+                if (config.priceReviewConfig.priceMultiple) delete config.priceReviewConfig.priceMultiple[String(mall.mallId)];
+                config.malls.splice(index, 1);
+                await saveNoExeConfig(config);
+            }
+        });
         return;
     }
     if (action === "add-spec") {
@@ -1842,8 +2446,7 @@ async function noExeHandleClick(event) {
         const payload = buildNoExeSpecPayload(key, group[key]);
         noExeUiContext.state.copiedSpec = payload;
         await copyNoExeText(JSON.stringify(payload, null, 2));
-        noExeUiContext.state.status = "已复制规格：" + key;
-        noExeSetStatus(noExeUiContext.state.status);
+        noExeSetStatus("已复制规格：" + key, "ok");
         return;
     }
     if (action === "duplicate-spec") {
@@ -1861,7 +2464,7 @@ async function noExeHandleClick(event) {
     if (action === "paste-spec") {
         const payload = await readNoExeSpecPayloadFromClipboard();
         if (!payload) {
-            alert("请先复制一个规格，再点粘贴规格");
+            noExeSetStatus("请先复制一个规格，再点粘贴规格", "warn");
             return;
         }
         const group = config.priceReviewConfig[noExeUiContext.state.group] || {};
@@ -1873,23 +2476,37 @@ async function noExeHandleClick(event) {
         return;
     }
     if (action === "delete-spec") {
-        const group = config.priceReviewConfig[noExeUiContext.state.group] || {};
+        const groupKey = noExeUiContext.state.group;
         const key = decodeURIComponent(button.dataset.key);
-        if (!confirm("确定删除规格：" + key + "？")) return;
-        delete group[key];
-        deleteNoExeSpecDraft(noExeUiContext.state.group, key);
-        await saveNoExeConfig(config);
+        noExeShowConfirm({
+            message: "确定删除规格“" + key + "”？",
+            confirmText: "确认删除",
+            danger: true,
+            onConfirm: async function() {
+                const group = config.priceReviewConfig[groupKey] || {};
+                delete group[key];
+                deleteNoExeSpecDraft(groupKey, key);
+                await saveNoExeConfig(config);
+            }
+        });
         return;
     }
     if (action === "generate-spec") {
         const key = decodeURIComponent(button.dataset.key);
-        const prices = buildNoExeGeneratedPricesFromUi();
-        if (!prices) return;
+        const result = buildNoExeGeneratedPriceResult(getNoExeGeneratorState());
+        if (result.error) {
+            noExeUiContext.state.generatorOpen = true;
+            noExeUiContext.state.status = "请先在“自动生成阶梯价”中填写参数：" + result.error;
+            noExeUiContext.state.statusTone = "warn";
+            noExeRenderPanel({ preserveScroll: false });
+            return;
+        }
         const draft = getNoExeSpecDraftByKey(noExeUiContext.state.group, key);
         if (!draft) return;
-        draft.prices = prices.map(function(price) { return String(price); });
-        noExeUiContext.state.status = "已填入生成价，保存后生效";
-        noExeRenderPanel();
+        draft.prices = result.prices.map(function(price) { return String(price); });
+        noExeUiContext.state.status = "已填入生成价，点“保存修改”后生效";
+        noExeUiContext.state.statusTone = "warn";
+        noExeRenderPanel({ preserveScroll: true });
         return;
     }
     if (action === "save-spec-draft") {
@@ -1897,10 +2514,23 @@ async function noExeHandleClick(event) {
         await saveNoExeSpecDraft(noExeUiContext.state.group, key);
         return;
     }
+    if (action === "save-all-drafts" || action === "save-all-drafts-footer") {
+        await saveAllNoExeSpecDrafts();
+        return;
+    }
+    if (action === "discard-all-drafts") {
+        noExeUiContext.state.priceDrafts = {};
+        noExeUiContext.state.status = "已撤销全部未保存修改";
+        noExeUiContext.state.statusTone = "muted";
+        noExeRenderPanel({ preserveScroll: true });
+        return;
+    }
     if (action === "reset-spec-draft") {
         const key = decodeURIComponent(button.dataset.key);
         deleteNoExeSpecDraft(noExeUiContext.state.group, key);
-        noExeRenderPanel();
+        noExeUiContext.state.status = "已撤销规格“" + key + "”的修改";
+        noExeUiContext.state.statusTone = "muted";
+        noExeRenderPanel({ preserveScroll: true });
         return;
     }
     if (action === "add-price-draft") {
@@ -1910,7 +2540,9 @@ async function noExeHandleClick(event) {
         const prices = Array.isArray(draft.prices) ? draft.prices : [];
         prices.push(prices.length ? prices[prices.length - 1] : "0");
         draft.prices = prices;
-        noExeRenderPanel();
+        noExeUiContext.state.status = "已增加一轮报价，保存后生效";
+        noExeUiContext.state.statusTone = "warn";
+        noExeRenderPanel({ preserveScroll: true });
         return;
     }
     if (action === "delete-price-draft") {
@@ -1919,31 +2551,64 @@ async function noExeHandleClick(event) {
         const draft = getNoExeSpecDraftByKey(noExeUiContext.state.group, key);
         if (!draft || !Array.isArray(draft.prices)) return;
         draft.prices.splice(index, 1);
-        noExeRenderPanel();
+        noExeUiContext.state.status = "已移除第 " + (index + 1) + " 轮报价，保存后生效";
+        noExeUiContext.state.statusTone = "warn";
+        noExeRenderPanel({ preserveScroll: true });
         return;
     }
     if (action === "copy-export") {
         await copyNoExeText(JSON.stringify(config, null, 2));
-        noExeUiContext.state.status = "已复制 JSON";
-        noExeSetStatus(noExeUiContext.state.status);
+        noExeSetStatus("已复制完整配置 JSON", "ok");
         return;
     }
-    if (action === "import-overwrite" || action === "import-merge") {
-        await importNoExeConfig(action === "import-merge");
+    if (action === "select-export") {
+        const exportBox = noExeUiContext.root.querySelector("[data-export-json]");
+        if (exportBox) {
+            exportBox.focus();
+            exportBox.select();
+            noExeSetStatus("已全选导出 JSON，可直接 Ctrl+C 复制", "ok");
+        }
+        return;
+    }
+    if (action === "import-merge") {
+        await importNoExeConfig(true);
+        return;
+    }
+    if (action === "import-overwrite") {
+        const text = (noExeUiContext.state.importText || "").trim();
+        if (!text) {
+            noExeSetStatus("请先粘贴配置 JSON", "warn");
+            return;
+        }
+        noExeShowConfirm({
+            message: "覆盖导入将替换当前全部店铺与阶梯核价配置，确定继续？",
+            confirmText: "确认覆盖",
+            danger: true,
+            onConfirm: async function() {
+                await importNoExeConfig(false);
+            }
+        });
         return;
     }
     if (action === "reset-default") {
-        if (!confirm("确定重置为脚本内置配置？当前修改会被覆盖。")) return;
-        noExeUiContext.config = cloneNoExe(NOEXE_DEFAULT_CONFIG);
-        noExeUiContext.state.importText = "";
-        noExeUiContext.state.priceDrafts = {};
-        await saveNoExeConfig(noExeUiContext.config);
+        noExeShowConfirm({
+            message: "确定重置为脚本内置空白配置？当前所有修改会被清空。",
+            confirmText: "确认重置",
+            danger: true,
+            onConfirm: async function() {
+                noExeUiContext.config = cloneNoExe(NOEXE_DEFAULT_CONFIG);
+                noExeUiContext.state.importText = "";
+                noExeUiContext.state.priceDrafts = {};
+                await saveNoExeConfig(noExeUiContext.config);
+            }
+        });
     }
 }
 
 function noExeHandleInput(event) {
     const input = event.target.closest("[data-input]");
     if (!input || !noExeUiContext) return;
+    if (!input.closest(".noexe-panel-content")) return;
     if (input.dataset.input === "import-json") {
         noExeUiContext.state.importText = input.value;
         return;
@@ -1951,7 +2616,7 @@ function noExeHandleInput(event) {
     if (input.dataset.input === "price-search") {
         noExeUiContext.state.search = input.value;
         clearTimeout(noExeUiContext.searchTimer);
-        noExeUiContext.searchTimer = setTimeout(noExeRenderPanel, 180);
+        noExeUiContext.searchTimer = setTimeout(noExeUpdatePriceListInPlace, 80);
         return;
     }
     if (input.dataset.input === "generator-spec-names" || input.dataset.input === "generator-max" || input.dataset.input === "generator-min" || input.dataset.input === "generator-rounds") {
@@ -1972,9 +2637,7 @@ function noExeHandleInput(event) {
         const key = decodeURIComponent(input.dataset.key);
         const draft = getNoExeSpecDraftByKey(noExeUiContext.state.group, key);
         if (draft) draft.specName = input.value;
-        markNoExeSpecCardDirty(input);
-        noExeUiContext.state.status = "有未保存修改";
-        noExeSetStatus(noExeUiContext.state.status);
+        syncNoExeSpecCardState(input, noExeUiContext.state.group, key);
         return;
     }
     if (input.dataset.input === "spec-draft-price") {
@@ -1982,9 +2645,18 @@ function noExeHandleInput(event) {
         const index = Number(input.dataset.index);
         const draft = getNoExeSpecDraftByKey(noExeUiContext.state.group, key);
         if (draft && Array.isArray(draft.prices)) draft.prices[index] = input.value;
-        markNoExeSpecCardDirty(input);
-        noExeUiContext.state.status = "有未保存修改";
-        noExeSetStatus(noExeUiContext.state.status);
+        const item = input.closest(".noexe-price-item");
+        if (item) {
+            const yuanNode = item.querySelector("[data-price-yuan]");
+            const yuan = formatNoExeYuan(input.value);
+            const isInvalid = yuan === "格式错误";
+            input.classList.toggle("is-error", isInvalid);
+            if (yuanNode) {
+                yuanNode.textContent = yuan;
+                yuanNode.classList.toggle("is-error", isInvalid);
+            }
+        }
+        syncNoExeSpecCardState(input, noExeUiContext.state.group, key);
         return;
     }
 }
@@ -1992,6 +2664,7 @@ function noExeHandleInput(event) {
 async function noExeHandleChange(event) {
     const input = event.target.closest("[data-change]");
     if (!input || !noExeUiContext) return;
+    if (!input.closest(".noexe-panel-content")) return;
     const config = noExeUiContext.config;
     const change = input.dataset.change;
 
@@ -2006,11 +2679,12 @@ async function noExeHandleChange(event) {
             if (newId && config.malls.some(function(item, itemIndex) {
                 return itemIndex !== index && String(item.mallId) === newId;
             })) {
-                alert("mallId 不能重复");
-                noExeRenderPanel();
+                noExeUiContext.state.status = "mallId 不能重复";
+                noExeUiContext.state.statusTone = "error";
+                noExeRenderPanel({ preserveScroll: true });
                 return;
             }
-            mall.mallId = /^\\d+$/.test(newId) ? Number(newId) : newId;
+            mall.mallId = /^\d+$/.test(newId) ? Number(newId) : newId;
             if (oldId && oldId !== newId && config.priceReviewConfig.priceMultiple && config.priceReviewConfig.priceMultiple[oldId] !== undefined) {
                 config.priceReviewConfig.priceMultiple[newId] = config.priceReviewConfig.priceMultiple[oldId];
                 delete config.priceReviewConfig.priceMultiple[oldId];
@@ -2020,14 +2694,18 @@ async function noExeHandleChange(event) {
         if (change === "mall-semi") mall.isSemiHosted = input.checked;
         if (change === "mall-multiple") {
             const mallId = String(mall.mallId || "");
-            if (!mallId) return alert("请先填写 mallId");
+            if (!mallId) {
+                noExeSetStatus("请先填写 mallId，再设置价格倍率", "warn");
+                return;
+            }
             const value = input.value.trim();
             if (!value) delete config.priceReviewConfig.priceMultiple[mallId];
             else {
                 const numberValue = Number(value);
                 if (!Number.isFinite(numberValue) || numberValue <= 0) {
-                    alert("价格倍率必须是大于 0 的数字");
-                    noExeRenderPanel();
+                    noExeUiContext.state.status = "价格倍率必须是大于 0 的数字";
+                    noExeUiContext.state.statusTone = "error";
+                    noExeRenderPanel({ preserveScroll: true });
                     return;
                 }
                 config.priceReviewConfig.priceMultiple[mallId] = numberValue;
@@ -2042,8 +2720,9 @@ async function noExeHandleChange(event) {
         if (!input.value.trim()) delete config.priceReviewConfig.maxTryCount;
         else if (Number.isInteger(value) && value > 0) config.priceReviewConfig.maxTryCount = value;
         else {
-            alert("最大核价次数必须是正整数");
-            noExeRenderPanel();
+            noExeUiContext.state.status = "最大核价次数必须是正整数";
+            noExeUiContext.state.statusTone = "error";
+            noExeRenderPanel({ preserveScroll: true });
             return;
         }
         await saveNoExeConfig(config);
@@ -2053,15 +2732,21 @@ async function noExeHandleChange(event) {
 
 async function importNoExeConfig(shouldMerge) {
     const text = (noExeUiContext.state.importText || "").trim();
-    if (!text) return alert("请先粘贴配置 JSON");
+    if (!text) {
+        noExeSetStatus("请先粘贴配置 JSON", "warn");
+        return;
+    }
     try {
         const imported = normalizeNoExeConfig(JSON.parse(text));
         noExeUiContext.config = shouldMerge ? mergeNoExeConfig(noExeUiContext.config, imported) : imported;
         noExeUiContext.state.importText = "";
         noExeUiContext.state.priceDrafts = {};
-        await saveNoExeConfig(noExeUiContext.config);
+        await saveNoExeConfig(noExeUiContext.config, false);
+        noExeUiContext.state.status = (shouldMerge ? "合并导入成功 " : "覆盖导入成功 ") + new Date().toLocaleTimeString();
+        noExeUiContext.state.statusTone = "ok";
+        noExeRenderPanel({ preserveScroll: true });
     } catch (e) {
-        alert("导入失败：" + e.message);
+        noExeSetStatus("导入失败：" + e.message, "error");
     }
 }
 
@@ -2119,7 +2804,7 @@ function renderNoExeGeneratorPreview() {
     const generator = getNoExeGeneratorState();
     const hasInput = String(generator.maxPrice || "").trim() || String(generator.minPrice || "").trim() || String(generator.rounds || "").trim();
     if (!hasInput) {
-        return { isError: false, html: `<span>填写价格和轮次后预览生成结果</span>` };
+        return { isError: false, html: `<span>填写最大价、最小价和轮次后预览生成结果</span>` };
     }
     const result = buildNoExeGeneratedPriceResult(generator);
     if (result.error) {
@@ -2128,7 +2813,7 @@ function renderNoExeGeneratorPreview() {
     return {
         isError: false,
         html: result.prices.map(function(price, index) {
-            return `<span class="noexe-price-chip">${index + 1}：${escapeNoExe(price)}</span>`;
+            return `<span class="noexe-price-chip">${index + 1}：${escapeNoExe(price)}分<em>(${escapeNoExe(formatNoExeYuan(price))})</em></span>`;
         }).join("")
     };
 }
@@ -2165,10 +2850,13 @@ function updateNoExeGeneratorActionsUi() {
     if (copyButton) copyButton.disabled = isBatchMode;
 }
 
-function getNoExeGeneratorSpecName(shouldAlert) {
+function getNoExeGeneratorSpecName(shouldNotify) {
     const specNames = parseNoExeBatchSpecNames(getNoExeGeneratorSpecNamesText(getNoExeGeneratorState()));
     const specName = specNames[0] || "";
-    if (!specName && shouldAlert !== false) return alertAndReturnNoExe("请先填写规格名");
+    if (!specName && shouldNotify !== false) {
+        noExeSetStatus("请先填写规格名", "warn");
+        return "";
+    }
     return specName;
 }
 
@@ -2187,7 +2875,7 @@ async function saveNoExeGeneratedSpec(mode) {
     const exists = Object.prototype.hasOwnProperty.call(group, specName);
     let targetName = specName;
     if (mode === "new" && exists) {
-        alert("规格名已经存在，可点“覆盖已有规格”或“另存为副本”");
+        noExeSetStatus("规格名“" + specName + "”已存在，可点“覆盖已有规格”或“另存为副本”", "warn");
         return;
     }
     if (mode === "copy") {
@@ -2206,7 +2894,10 @@ async function saveNoExeGeneratedSpec(mode) {
 async function saveNoExeGeneratedBatchSpecs() {
     const generator = getNoExeGeneratorState();
     const specNames = parseNoExeBatchSpecNames(getNoExeGeneratorSpecNamesText(generator));
-    if (!specNames.length) return alert("请先填写规格名，一行一个");
+    if (!specNames.length) {
+        noExeSetStatus("请先填写规格名，一行一个", "warn");
+        return;
+    }
     if (specNames.length === 1) return saveNoExeGeneratedSpec("new");
     const prices = buildNoExeGeneratedPricesFromUi();
     if (!prices) return;
@@ -2226,7 +2917,8 @@ async function saveNoExeGeneratedBatchSpecs() {
     const status = "批量保存完成：新增 " + createdCount + " 个，覆盖 " + overwrittenCount + " 个";
     await saveNoExeConfig(config, false);
     noExeUiContext.state.status = status;
-    noExeRenderPanel();
+    noExeUiContext.state.statusTone = "ok";
+    noExeRenderPanel({ preserveScroll: true });
 }
 
 function parseNoExeBatchSpecNames(text) {
@@ -2286,16 +2978,35 @@ function deleteNoExeSpecDraft(groupKey, specName) {
     delete noExeUiContext.state.priceDrafts[groupKey][specName];
 }
 
-function markNoExeSpecCardDirty(input) {
+function syncNoExeSpecCardState(input, groupKey, specKey) {
     const card = input && input.closest ? input.closest(".noexe-card") : null;
-    if (!card) return;
-    card.querySelectorAll('[data-action="save-spec-draft"], [data-action="reset-spec-draft"]').forEach(function(button) {
-        button.disabled = false;
-    });
-    const actions = card.querySelector(".noexe-card-actions");
-    if (actions && !actions.querySelector(".noexe-draft-badge")) {
-        actions.insertAdjacentHTML("afterbegin", `<span class="noexe-draft-badge">未保存</span>`);
+    const config = (noExeUiContext && noExeUiContext.config) || {};
+    const group = (config.priceReviewConfig && config.priceReviewConfig[groupKey]) || {};
+    const draft = getNoExeSpecDraftByKey(groupKey, specKey);
+    const isDirty = isNoExeSpecDraftDirty(draft, specKey, group[specKey]);
+    if (card) {
+        card.classList.toggle("is-dirty", isDirty);
+        card.querySelectorAll('[data-action="save-spec-draft"], [data-action="reset-spec-draft"]').forEach(function(button) {
+            button.disabled = !isDirty;
+        });
+        const actions = card.querySelector(".noexe-card-actions");
+        if (actions) {
+            const existingBadge = actions.querySelector(".noexe-draft-badge");
+            if (isDirty && !existingBadge) {
+                actions.insertAdjacentHTML("afterbegin", `<span class="noexe-draft-badge">未保存</span>`);
+            } else if (!isDirty && existingBadge) {
+                existingBadge.remove();
+            }
+        }
+        const summary = card.querySelector("[data-card-summary]");
+        if (summary && draft) {
+            summary.textContent = formatNoExeSpecSummary(draft.prices);
+        }
     }
+    noExeUpdateDirtyControls();
+    const dirtyCount = getNoExeDirtyDraftList().length;
+    if (dirtyCount > 0) noExeSetStatus("有 " + dirtyCount + " 个规格未保存", "warn");
+    else noExeSetStatus("所有修改已恢复一致", "muted");
 }
 
 function isNoExeSpecDraftDirty(draft, specName, prices) {
@@ -2330,13 +3041,20 @@ async function saveNoExeSpecDraft(groupKey, oldKey) {
     const draft = getNoExeSpecDraftByKey(groupKey, oldKey);
     if (!draft) return;
     const newKey = String(draft.specName || "").trim();
-    if (!newKey) return alert("规格名不能为空");
+    if (!newKey) {
+        noExeSetStatus("规格名不能为空", "error");
+        return;
+    }
     if (newKey !== oldKey && Object.prototype.hasOwnProperty.call(group, newKey)) {
-        return alert("规格名已经存在");
+        noExeSetStatus("规格名“" + newKey + "”已经存在", "error");
+        return;
     }
     const parsed = parseNoExeDraftPrices(draft);
-    if (parsed.error) return alert(parsed.error);
-    delete group[oldKey];
+    if (parsed.error) {
+        noExeSetStatus(parsed.error, "error");
+        return;
+    }
+    if (newKey !== oldKey) renameNoExeSpec(group, oldKey, newKey);
     group[newKey] = parsed.prices;
     config.priceReviewConfig[groupKey] = group;
     deleteNoExeSpecDraft(groupKey, oldKey);
@@ -2344,9 +3062,81 @@ async function saveNoExeSpecDraft(groupKey, oldKey) {
     await saveNoExeConfig(config);
 }
 
+async function saveAllNoExeSpecDrafts() {
+    const config = noExeUiContext.config;
+    const dirtyList = getNoExeDirtyDraftList();
+    if (!dirtyList.length) {
+        noExeSetStatus("没有待保存的修改", "muted");
+        return;
+    }
+    const plannedByGroup = {};
+    for (let i = 0; i < dirtyList.length; i += 1) {
+        const item = dirtyList[i];
+        const newKey = String(item.draft.specName || "").trim();
+        if (!newKey) {
+            noExeSetStatus("规格“" + item.specKey + "”的新名称不能为空", "error");
+            return;
+        }
+        const parsed = parseNoExeDraftPrices(item.draft);
+        if (parsed.error) {
+            noExeSetStatus("规格“" + item.specKey + "”：" + parsed.error, "error");
+            return;
+        }
+        if (!plannedByGroup[item.groupKey]) plannedByGroup[item.groupKey] = [];
+        plannedByGroup[item.groupKey].push({ oldKey: item.specKey, newKey, prices: parsed.prices });
+    }
+    const groupKeys = Object.keys(plannedByGroup);
+    for (let g = 0; g < groupKeys.length; g += 1) {
+        const groupKey = groupKeys[g];
+        const group = config.priceReviewConfig[groupKey] || {};
+        const items = plannedByGroup[groupKey];
+        const dirtyOldKeys = new Set(items.map(function(x) { return x.oldKey; }));
+        const seenNewKeys = new Set();
+        for (let i = 0; i < items.length; i += 1) {
+            const target = items[i];
+            if (seenNewKeys.has(target.newKey)) {
+                noExeSetStatus("批量保存冲突：重复规格名“" + target.newKey + "”", "error");
+                return;
+            }
+            if (!dirtyOldKeys.has(target.newKey) && Object.prototype.hasOwnProperty.call(group, target.newKey)) {
+                noExeSetStatus("批量保存冲突：规格名“" + target.newKey + "”已经存在", "error");
+                return;
+            }
+            seenNewKeys.add(target.newKey);
+        }
+    }
+    groupKeys.forEach(function(groupKey) {
+        const group = config.priceReviewConfig[groupKey] || {};
+        const items = plannedByGroup[groupKey];
+        const renameMap = {};
+        items.forEach(function(item) { renameMap[item.oldKey] = item; });
+        const nextGroup = {};
+        Object.keys(group).forEach(function(key) {
+            if (Object.prototype.hasOwnProperty.call(renameMap, key)) {
+                const item = renameMap[key];
+                nextGroup[item.newKey] = item.prices;
+            } else {
+                nextGroup[key] = group[key];
+            }
+        });
+        config.priceReviewConfig[groupKey] = nextGroup;
+        items.forEach(function(item) {
+            deleteNoExeSpecDraft(groupKey, item.oldKey);
+            deleteNoExeSpecDraft(groupKey, item.newKey);
+        });
+    });
+    await saveNoExeConfig(config, false);
+    noExeUiContext.state.status = "已批量保存 " + dirtyList.length + " 个规格 " + new Date().toLocaleTimeString();
+    noExeUiContext.state.statusTone = "ok";
+    noExeRenderPanel({ preserveScroll: true });
+}
+
 function buildNoExeGeneratedPricesFromUi() {
     const result = buildNoExeGeneratedPriceResult(getNoExeGeneratorState());
-    if (result.error) return alertAndReturnNoExe(result.error);
+    if (result.error) {
+        noExeSetStatus(result.error, "warn");
+        return null;
+    }
     return result.prices;
 }
 
@@ -2399,11 +3189,6 @@ async function readNoExeSpecPayloadFromClipboard() {
     return null;
 }
 
-function alertAndReturnNoExe(message) {
-    alert(message);
-    return null;
-}
-
 function getNoExeDuplicateMallIds(malls) {
     const seen = new Set();
     const duplicates = new Set();
@@ -2416,11 +3201,19 @@ function getNoExeDuplicateMallIds(malls) {
     return duplicates;
 }
 
-function noExeSetStatus(text) {
+function noExeSetStatus(text, tone) {
     if (!noExeUiContext) return;
+    const resolvedTone = tone || "ok";
     noExeUiContext.state.status = text;
+    noExeUiContext.state.statusTone = resolvedTone;
     const status = noExeUiContext.root.querySelector(".noexe-status");
-    if (status) status.textContent = text;
+    if (status) {
+        status.textContent = text;
+        status.classList.remove("is-muted", "is-warn", "is-error");
+        if (resolvedTone === "muted") status.classList.add("is-muted");
+        else if (resolvedTone === "warn") status.classList.add("is-warn");
+        else if (resolvedTone === "error") status.classList.add("is-error");
+    }
 }
 
 async function copyNoExeText(text) {
