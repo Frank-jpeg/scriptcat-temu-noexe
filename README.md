@@ -10,10 +10,11 @@ TEMU ScriptCat 自改版脚本，去掉本地下载器依赖，并支持 GitHub 
 - 2 开通JIT: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-life-2-jit.user.js
 - 3 增加库存: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-life-3-stock.user.js
 - 4 确认商品信息: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-life-4-confirm.user.js
-- 5 自动商品合规（全托，扫描 task_type 60）: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temulife5-%E8%87%AA%E5%8A%A8%E5%95%86%E5%93%81%E5%90%88%E8%A7%84.user.js
+- 5 自动商品合规（全托，扫描全部待办合规任务）: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temulife5-%E8%87%AA%E5%8A%A8%E5%95%86%E5%93%81%E5%90%88%E8%A7%84.user.js
 - 5B 自动商品合规（半托专用，扫描 task_type 166/4）: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temulife5b-%E8%87%AA%E5%8A%A8%E5%95%86%E5%93%81%E5%90%88%E8%A7%84-%E5%8D%8A%E6%89%98%E7%89%88.user.js
 - 6 自动实拍图: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temulife6-%E8%87%AA%E5%8A%A8%E5%AE%9E%E6%8B%8D%E5%9B%BE.user.js
 - 7 批量自动拒绝核价: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-life-7-reject.user.js
+- 8 按类目自动设置到货区域: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-life-8-area.user.js
 - 9 按模板自动上传资质（FCM / FCM DoC）: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-life-9-qualification.user.js
 - 批量报名流量增长（流量增长页，接口版，两步式面板 + 类目筛选）: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E6%89%B9%E9%87%8F%E6%8A%A5%E5%90%8D%E6%B5%81%E9%87%8F%E5%A2%9E%E9%95%BF.user.js
 - Temu 商品流量视角-接口版长期提效阈值批处理: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-longterm-price-threshold.user.js
@@ -26,13 +27,13 @@ TEMU ScriptCat 自改版脚本，去掉本地下载器依赖，并支持 GitHub 
 - TEMU实拍图直传-自改版批量版: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu%E5%AE%9E%E6%8B%8D%E5%9B%BE%E7%9B%B4%E4%BC%A0%E8%87%AA%E6%94%B9%E7%89%88%E6%89%B9%E9%87%8F%E7%89%88.user.js
   - 说明文档：[TEMU实拍图直传-自改版批量版-说明.md](TEMU%E5%AE%9E%E6%8B%8D%E5%9B%BE%E7%9B%B4%E4%BC%A0-%E8%87%AA%E6%94%B9%E7%89%88%E6%89%B9%E9%87%8F%E7%89%88-%E8%AF%B4%E6%98%8E.md)（与「合规中心-实拍图-自改版」的区别、接口协议、未验证项）
 - 商品上架全托版自改版: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
-  - 说明文档：[商品上架全托版自改版-说明.md](%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88-%E8%AF%B4%E6%98%8E.md)（模板与配图、草稿核验、重复跳过和 CSV 时间怎么看）；[构建与维护](docs/listing-maintenance.md)。当前 v1.7.21：同批最多 2 款 × 每款 6 图，商品写请求逐款执行；正式上架自动带商品合规声明，不展示设置或勾选框；按店铺记住草稿／正式上架选择，刷新不自动运行，上架与失败重跑仍须确认；进度区保存最近 30 次表格、图片目录名、操作时间与结果，可下载 TXT。
+  - 说明文档：[商品上架全托版自改版-说明.md](%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88-%E8%AF%B4%E6%98%8E.md)（模板与配图、草稿核验、重复跳过和 CSV 时间怎么看）；[构建与维护](docs/listing-maintenance.md)。当前 v1.7.22：放开 SKU 主图编号上限，同批最多 2 款 × 每款 6 图，商品写请求逐款执行；正式上架自动带商品合规声明，不展示设置或勾选框；按店铺记住草稿／正式上架选择，刷新不自动运行，上架与失败重跑仍须确认；进度区保存最近 30 次表格、图片目录名、操作时间与结果，可下载 TXT。
 
 以后修改脚本时提高 `@version` 并推送到 GitHub，ScriptCat 的“检查更新”即可更新。
 
 长期提效阈值批处理支持全量扫描当前页面接口返回的待处理 SPU，按所有 SKU 的长期目标价及活动目标价（如有）均不低于设定值进行预览筛选；提交全部符合条件的 SPU 前仍会要求确认。
 
-流量增长批量报名 3.6.0（行为恢复自 3.3.0）与长期提效阈值批处理 0.3.1 是两个独立脚本，请分别安装。增长脚本在流量增长页显示自己的悬浮入口，提效脚本在长期提效页运行。
+流量增长批量报名 3.7.0（请求改用 XHR 兼容佳同插件，行为沿用 3.3.0）与长期提效阈值批处理 0.3.1 是两个独立脚本，请分别安装。增长脚本在流量增长页显示自己的悬浮入口，提效脚本在长期提效页运行。
 
 流量增长批量报名使用普通底价和高价商品底价，扫描全店 SKU、按类目筛选，预览后确认提交，并在提交后延迟多轮核实。
 
@@ -52,7 +53,7 @@ Windows 使用 HTTPS + `gh` 凭据，macOS 可使用已配置的 SSH。按当前
 ```powershell
 git -c 'credential.helper=!gh auth git-credential' push origin HEAD:main
 Get-ChildItem -Recurse -Filter '*.user.js' | ForEach-Object { node --check $_.FullName }
-node --test tests/batch-reject.test.cjs tests/auto-reject.test.cjs tests/category-area.test.cjs tests/category-names.test.cjs
+node --test tests/lifecycle-xhr.test.cjs tests/batch-reject.test.cjs tests/auto-reject.test.cjs tests/category-area.test.cjs tests/category-names.test.cjs tests/qualification.test.cjs
 ```
 
 发布新版时：
@@ -83,7 +84,7 @@ ScriptCat 靠比较 `@version` 大小决定是否更新。若把日期式改成�
 
 ## 上游对比
 
-8 个生命周期脚本 fork/改造自 https://www.goldabcd.com/temu.html ，去掉了本地下载器依赖。上游现状、差异清单和重新对比的方法见 [UPSTREAM.md](UPSTREAM.md)。
+生命周期 1-9（含 5B 半托版，共 10 个脚本）fork/改造或扩展自 https://www.goldabcd.com/temu.html ，去掉了本地下载器依赖。上游现状、差异清单和重新对比的方法见 [UPSTREAM.md](UPSTREAM.md)。
 
 注意本仓库的 `@version` 与上游日期无对应关系，判断是否落后要看代码，不能看版本号。
 
@@ -93,11 +94,13 @@ ScriptCat 靠比较 `@version` 大小决定是否更新。若把日期式改成�
 
 半托店铺需要在“修改配置”里添加当前店铺，并打开半托开关。提交核价脚本还需要先导入阶梯核价 JSON，否则没有价格规则可用。
 
-8 个生命周期脚本都运行在 `https://agentseller.temu.com/newon/product-select*`。需要保持这个页面和浏览器打开；1-6 按各自启用状态定时扫描，第 7、8 个启用后自动循环并记住启用状态。关闭页面、休眠电脑或浏览器冻结后台标签后不会继续执行。
+生命周期 1-9（含 5B 半托版，共 10 个脚本）都运行在 `https://agentseller.temu.com/newon/product-select*`。需要保持这个页面和浏览器打开；1-6 按各自启用状态定时扫描，第 7、8 个启用后自动循环并记住启用状态。关闭页面、休眠电脑或浏览器冻结后台标签后不会继续执行。
 
 第 7、8 个 `2026.1001.1` 起，运行中刷新不再由脚本弹出“重新加载此网站”确认；刷新取消请求不会关闭已保存的开关，页面重新加载后 5 秒自动继续。第 7 个 `2026.1001.2`、第 8 个 `2026.1001.4` 起，纯扫描遇到 30 秒超时、网络中断或 HTTP 408/429/5xx 会显示“保持开启”，按原间隔再扫描（7、8 均为 6 小时），不使用失败扫描的旧清单。手动暂停、业务或认证错误、响应格式错误、写入失败及提交结果不明仍保存关闭。
 
-共享配置和“运行日志”面板只由 `temu-life-1-price.user.js` 创建。生命周期 2-9 只向页面发送日志事件，所以未安装或停用生命周期 1 时，其他脚本仍能运行，但看不到共享日志面板。生命周期 1 `2026.0930.2` 起提供 `1` 至 `8` 的独立日志筛选（包含 9 资质上传）；日志只保存在当前页面内存中，刷新或关闭页面会清空。
+共享配置、统一可收起拖拽工具箱和“运行日志”面板只由 `temu-life-1-price.user.js` 创建。生命周期 2-9 只向页面发送日志事件，所以未安装或停用生命周期 1 时，其他脚本仍能运行，但看不到共享工具箱和日志面板。生命周期 1 `2026.1219.6` 起提供透明底可收起拖拽工具箱（自适应粉色按钮宽度、运行日志固定角标计数）、重做后的“修改配置”弹窗（避免拖拽框选误关）、核价过低提示黄色分级，以及 `1` 至 `9` 的独立日志筛选；日志只保存在当前页面内存中，刷新或关闭页面会清空。
+
+为兼容佳同跨境插件（其会改写页面 `window.fetch`），使用 `@grant GM_*` 的生命周期 1-6（含 5B）及流量增长脚本均已改为同源 `XMLHttpRequest`；完整改造清单、回滚基线与残余风险见 [佳同插件冲突与 XHR 改造](docs/jiatong-fetch-xhr.md)。
 
 第 7 个 `2026.0930.3`、第 8 个 `2026.0930.4` 起，外部按钮统一为与 5、6 相同的粉色，开关状态仍由文字显示。配置框在按钮下方展开，采用约 430px 宽的白底、粉色边框和紧凑输入/操作按钮；列表内部滚动。
 
@@ -147,7 +150,7 @@ ScriptCat 靠比较 `@version` 大小决定是否更新。若把日期式改成�
 
 `temulife5-自动商品合规.user.js` 不再依赖 `127.0.0.1:3000`。首次安装默认停用，打开 TEMU 商品选择页后先在第 5 个按钮里保存当前店铺“合规参考模板SPU”，再点“启用自动合规”。启用后脚本每 15 分钟轮询一个店铺，按模板SPU与目标商品相同的 TEMU `cat_id` 复制当前待办合规信息并提交。
 
-自动商品合规当前只扫描 `task_type_list: [60]`、`task_status_list: [2]`，即“制造商信息待处理”的商品。制造商信息完成后，即使其他合规任务仍待上传，该商品也不会再次进入自动队列。日志里的“合规成功”只表示 `edit_compliance` 接口返回成功，不代表页面上的全部合规任务都已完成；出现部分合规时需要在页面复查剩余任务。
+自动商品合规当前扫描全部 `task_status_list: [2]`（待处理）合规任务（已移除 `task_type_list: [60]` 限制），按模板 SPU 同 `cat_id` 的合规字段逐项核对并提交；模板缺少目标商品所需属性时会在日志中提示具体缺失项。日志里的“合规成功”只表示 `edit_compliance` 接口返回成功，不代表页面上的全部合规任务都已完成；出现部分合规或模板缺字段时需要在页面复查剩余任务。
 
 #### 5B 半托专用版
 

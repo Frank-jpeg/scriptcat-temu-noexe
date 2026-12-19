@@ -26,10 +26,11 @@
 
 ## 生命周期脚本边界
 
-- 共享配置和运行日志面板只由 `temu-life-1-price.user.js` 创建；生命周期 2-8 只发送 `goldabcd-noexe-log-event`。修改日志面板或筛选项时改生命周期 1 并提高其版本，不要把整套面板复制回 2-8。
-- 生命周期 5、6 使用各自独立配置键，不能合并到生命周期 1-4 的 `goldabcd_noexe_config_v1`。
+- 共享配置、统一可收起拖拽工具箱（透明底、自适应按钮宽度）和运行日志面板只由 `temu-life-1-price.user.js` 创建；生命周期 2-9 只发送 `goldabcd-noexe-log-event`。修改工具箱、配置弹窗或日志面板/筛选项时改生命周期 1 并提高其版本，不要把整套面板复制回 2-9。
+- 生命周期 5、5B、6 使用各自独立配置键，不能合并到生命周期 1-4 的 `goldabcd_noexe_config_v1`。
+- 凡使用 `@grant GM_*` 沙盒并请求 TEMU 同源接口的脚本（含生命周期 1-6 / 5B 及流量增长），不得改回裸 `fetch(...)`，须使用同源 `XMLHttpRequest`，避免佳同跨境插件改写 `window.fetch` 引发 `Illegal invocation`；改造清单、回滚基线与残余风险见 [佳同插件冲突与 XHR 改造](docs/jiatong-fetch-xhr.md)。
 - 生命周期 7 启用后每轮结束 6 小时自动循环，阈值用 `>=`；按店铺保存阈值、类型与启用状态，刷新恢复。不可夹带改标题。用户明确不需要与提交核价互斥；不要为此改动第 1 个的报价逻辑或调度。
-- 修改 1、7 或 8 时，根目录稳定入口与 `versions/` 中对应新版副本内容保持一致；旧副本不修改。拒绝核价测试见 `tests/batch-reject.test.cjs`。
+- 修改生命周期 1-9（含 5B）或其他维护版本副本的脚本时，根目录稳定入口与 `versions/` 中对应新版副本内容保持一致；旧副本不修改。拒绝核价测试见 `tests/batch-reject.test.cjs`，XHR 回归测试见 `tests/lifecycle-xhr.test.cjs`。
 - 生命周期 7、8 的按钮统一粉色，开关/运行状态用文字显示；配置面板沿用 5、6 的按钮下方紧凑白底粉边样式，不随开关切换为绿色或橙色。
 - 生命周期 7、8 不拦截刷新；页面离开造成的请求中断不得保存为停用。纯扫描的超时、网络错误、HTTP 408/429/5xx 保持开启，按各自原间隔重新扫描；业务/认证/格式错误、写入失败或结果不明、7 的提交后复查失败以及手动暂停仍关闭。回归检查：`node tests/navigation-ui.cjs`、`node tests/read-recovery-ui.cjs`（需 Playwright）。
 - 生命周期 8 使用独立的 `goldabcd_category_area_v1:<mallId>` 保存类目规则与启停状态；按末级类目 ID 匹配，未配置不改。配置类目只允许精确查询代表 SPU，不退回全店扫描。运行查询每页 50，最多 200 页，不越过 10000 窗口；存在未覆盖数据必须显式提示。
@@ -42,5 +43,5 @@
 # Windows PowerShell：Get-ChildItem -Recurse -Filter '*.user.js' | ForEach-Object { node --check $_.FullName }
 find . -name '*.user.js' -print0 | xargs -0 -n1 node --check
 rg -n 'jianpanlan0-svg/scriptcat-temu-noexe|@version|@updateURL|@downloadURL|NOEXE_UI_VERSION|SCRIPT_VERSION' .
-node --test tests/batch-reject.test.cjs tests/auto-reject.test.cjs tests/category-area.test.cjs tests/category-names.test.cjs
+node --test tests/lifecycle-xhr.test.cjs tests/batch-reject.test.cjs tests/auto-reject.test.cjs tests/category-area.test.cjs tests/category-names.test.cjs tests/qualification.test.cjs
 ```
