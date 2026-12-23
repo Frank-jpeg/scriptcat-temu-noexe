@@ -44,12 +44,12 @@ node --test tests/lifecycle-xhr.test.cjs
 
 仅回退生命周期 1 的 XHR 而不丢 `2026.1219.1..6` 的 UI 改动时，应运行 `git show ddd9193 -- temu-life-1-price.user.js` 对照只还原请求函数，然后提高 `@version` 和 `NOEXE_UI_VERSION`。
 
-## 4. 尚未改造的潜在风险脚本（截至 2026-12-19）
+## 4. 尚未改造的潜在风险脚本（截至 2026-12-23）
 
 以下脚本同时使用了 `@grant GM_*` 和裸 `fetch(...)`；在装有佳同跨境插件的浏览器里若出现 `Illegal invocation` 或接口异常，按同一方案改用同源 `XMLHttpRequest` 即可：
 
 - `archive/合规中心-实拍图-自改版.user.js`（`2026.0731.2`，已归档日常不用，2 处 `fetch`）
-- `TEMU单店巡查脚本.user.js`（`1.9.28`，2 处 `fetch`）
+- `TEMU单店巡查脚本.user.js`（`1.9.31`，2 处 `fetch`）
 
 ## 5. 回归验证
 

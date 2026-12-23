@@ -37,11 +37,16 @@
 - 生命周期 7、8 均在每轮结束后等 6 小时再检查；手动开启立即运行，刷新恢复开启状态后 5 秒运行。
 - 生命周期 8 的名称按需查询父级子类目接口，精确匹配目标 ID 后保存到独立的 `goldabcd_category_names_v1:<mallId>`；不附带全站类目库、不定时重爬。名称只用于显示，不修改匹配 ID 或扩展到子类目。接口与缓存边界见 [类目名称查询](docs/category-name-cache.md)。
 
+## 单店巡查脚本边界
+
+- `TEMU单店巡查脚本.user.js` 的价格申报规则保存在独立键 `PRICE_RULES_V2_KEY`，不得合并回 `CONFIG_KEY`，写 `CONFIG_KEY` 时须保留旧版 4 段兼容文本且 `loadConfig()` 不做读时写回，避免同浏览器未刷新的 `v1.9.28` 标签页定时覆写丢失规则。
+- 价格申报按 SKU 单元格纯规格（剥离 `SKU ID` / `货号`）匹配底价（`>= 底价` 调整、`< 底价` 不调整），未命中保持未勾选留人工，确认弹窗按 `单号` / `SKU ID` 优先匹配；规则与边界见 [价格申报 SKU 底价规则](docs/single-store-price-rule.md)，回归测试为 `tests/price-rule.test.cjs`。
+
 ## 检查命令
 
 ```bash
 # Windows PowerShell：Get-ChildItem -Recurse -Filter '*.user.js' | ForEach-Object { node --check $_.FullName }
 find . -name '*.user.js' -print0 | xargs -0 -n1 node --check
 rg -n 'jianpanlan0-svg/scriptcat-temu-noexe|@version|@updateURL|@downloadURL|NOEXE_UI_VERSION|SCRIPT_VERSION' .
-node --test tests/lifecycle-xhr.test.cjs tests/batch-reject.test.cjs tests/auto-reject.test.cjs tests/category-area.test.cjs tests/category-names.test.cjs tests/qualification.test.cjs
+node --test tests/price-rule.test.cjs tests/lifecycle-xhr.test.cjs tests/batch-reject.test.cjs tests/auto-reject.test.cjs tests/category-area.test.cjs tests/category-names.test.cjs tests/qualification.test.cjs
 ```
