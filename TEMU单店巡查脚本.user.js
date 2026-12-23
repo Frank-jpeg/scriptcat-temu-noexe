@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TEMU单店巡查脚本
 // @namespace    https://local.temu.single.inspector
-// @version      1.9.28
+// @version      1.9.29
 // @description  单店铺 TEMU 巡查：抽检结果、JIT 逾期、合规中心、违规信息、VMI 未收货、价格申报、退货包裹、资金余额
 // @match        https://agentseller.temu.com/*
 // @match        https://seller.kuajingmaihuo.com/*
@@ -17,7 +17,7 @@
 (function () {
   'use strict';
 
-  const SCRIPT_VERSION = '1.9.28';
+  const SCRIPT_VERSION = '1.9.29';
   const APP_ID = '__temu_single_store_script_v8';
   const PANEL_ID = `${APP_ID}_panel`;
   const RESULT_DIALOG_ID = `${APP_ID}_result_dialog`;
@@ -80,16 +80,9 @@
   ];
 
   const DEFAULT_RULES = [
-    { kw: '帽', min: 0, max: 15.5, action: '不调整' },
-    { kw: '帽', min: 15.6, max: 99, action: '调整' },
-    { kw: '拉链', min: 0, max: 17.5, action: '不调整' },
-    { kw: '拉链', min: 17.6, max: 99, action: '调整' },
-    { kw: '钱包', min: 0, max: 12, action: '不调整' },
-    { kw: '钱包', min: 12.1, max: 99, action: '调整' },
-    { kw: '背包', min: 0, max: 17.5, action: '不调整' },
-    { kw: '背包', min: 17.56, max: 99, action: '调整' },
-    { kw: '健身', min: 0, max: 17.5, action: '不调整' },
-    { kw: '健身', min: 17.56, max: 99, action: '调整' },
+    { mode: 'sku_floor', sku: '16in/40cm', floorPrice: 15 },
+    { mode: 'sku_floor', sku: '18in/45cm', floorPrice: 18 },
+    { mode: 'sku_floor', sku: '20in/50cm', floorPrice: 20 },
   ];
 
   const DEFAULT_CONFIG = {
@@ -587,38 +580,72 @@
   }
 
   function rulesToText(rules) {
-    return (rules || []).map((rule) => `${rule.kw}|${rule.min}|${rule.max}|${rule.action}`).join('\n');
+    return (rules || []).map((rule) => {
+      if (!rule) {
+        return '';
+      }
+      if (rule.mode === 'sku_floor' || (typeof rule.sku === 'string' && Number.isFinite(Number(rule.floorPrice)))) {
+        return `${rule.sku}|${rule.floorPrice}`;
+      }
+      const minText = Number.isFinite(rule.min) ? rule.min : '';
+      const maxText = Number.isFinite(rule.max) ? rule.max : '';
+      return `${rule.kw}|${minText}|${maxText}|${rule.action}`;
+    }).filter(Boolean).join('\n');
   }
 
   function textToRules(text) {
     const rules = [];
-    const lines = String(text || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    const lines = String(text || '')
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line && !line.startsWith('#') && !line.startsWith('//'));
     for (const line of lines) {
-      const parts = line.split('|').map((item) => item.trim());
-      if (parts.length !== 4) {
-        throw new Error(`规则格式不对：${line}`);
+      const parts = line.split(/[|｜]/).map((item) => item.trim());
+      if (parts.length === 2) {
+        const [sku, floorText] = parts;
+        if (!sku) {
+          throw new Error(`规则缺少 SKU 规格：${line}`);
+        }
+        if (floorText === '') {
+          throw new Error(`底价不能为空：${line}`);
+        }
+        const floorPrice = Number(floorText);
+        if (!Number.isFinite(floorPrice) || floorPrice < 0) {
+          throw new Error(`底价格式不对：${line}`);
+        }
+        rules.push({
+          mode: 'sku_floor',
+          sku,
+          floorPrice,
+        });
+        continue;
       }
-      const [kw, minText, maxText, actionText] = parts;
-      if (!kw) {
-        throw new Error(`规则缺少关键词：${line}`);
+      if (parts.length === 4) {
+        const [kw, minText, maxText, actionText] = parts;
+        if (!kw) {
+          throw new Error(`规则缺少关键词：${line}`);
+        }
+        const min = minText === '' ? Number.NEGATIVE_INFINITY : Number(minText);
+        const max = maxText === '' ? Number.POSITIVE_INFINITY : Number(maxText);
+        if (!Number.isFinite(min) && min !== Number.NEGATIVE_INFINITY) {
+          throw new Error(`最小价格式不对：${line}`);
+        }
+        if (!Number.isFinite(max) && max !== Number.POSITIVE_INFINITY) {
+          throw new Error(`最大价格式不对：${line}`);
+        }
+        if (Number.isFinite(min) && Number.isFinite(max) && min > max) {
+          throw new Error(`最小价大于最大价：${line}`);
+        }
+        rules.push({
+          mode: 'legacy_kw',
+          kw,
+          min,
+          max,
+          action: actionText === '不调整' ? '不调整' : '调整',
+        });
+        continue;
       }
-      const min = minText === '' ? Number.NEGATIVE_INFINITY : Number(minText);
-      const max = maxText === '' ? Number.POSITIVE_INFINITY : Number(maxText);
-      if (!Number.isFinite(min) && min !== Number.NEGATIVE_INFINITY) {
-        throw new Error(`最小价格式不对：${line}`);
-      }
-      if (!Number.isFinite(max) && max !== Number.POSITIVE_INFINITY) {
-        throw new Error(`最大价格式不对：${line}`);
-      }
-      if (Number.isFinite(min) && Number.isFinite(max) && min > max) {
-        throw new Error(`最小价大于最大价：${line}`);
-      }
-      rules.push({
-        kw,
-        min,
-        max,
-        action: actionText === '不调整' ? '不调整' : '调整',
-      });
+      throw new Error(`规则格式不对：${line}（应为 SKU规格|底价 或 关键词|最小价|最大价|动作）`);
     }
     if (!rules.length) {
       throw new Error('请至少保留一条价格规则');
@@ -629,20 +656,232 @@
   function inspectRuleText(text) {
     try {
       const rules = textToRules(text);
+      const skuCount = rules.filter((rule) => rule.mode === 'sku_floor').length;
+      const legacyCount = rules.length - skuCount;
+      let statusText = `已自动保存，当前生效 ${rules.length} 条规则`;
+      if (skuCount > 0 && legacyCount === 0) {
+        statusText = `已自动保存，当前生效 ${skuCount} 条 SKU 底价规则`;
+      } else if (skuCount === 0 && legacyCount > 0) {
+        statusText = `已自动保存，当前生效 ${legacyCount} 条旧版关键词规则`;
+      } else if (skuCount > 0 && legacyCount > 0) {
+        statusText = `已自动保存，当前生效 ${rules.length} 条规则（SKU 底价 ${skuCount} 条，旧版关键词 ${legacyCount} 条）`;
+      }
       return {
         ok: true,
         count: rules.length,
-        text: `已自动保存，当前生效 ${rules.length} 条规则`,
+        skuCount,
+        legacyCount,
+        text: statusText,
         color: '#86efac',
       };
     } catch (error) {
       return {
         ok: false,
         count: 0,
+        skuCount: 0,
+        legacyCount: 0,
         text: `规则未保存：${String(error && error.message ? error.message : error)}`,
         color: '#fca5a5',
       };
     }
+  }
+
+  function extractSkuCellInfo(cell) {
+    if (!cell) {
+      return { skuSpec: '', skuId: '', extCode: '', rawLines: [] };
+    }
+    let lines = [];
+    if (typeof cell === 'string') {
+      lines = cell.split(/\r?\n/);
+    } else if (typeof cell.querySelectorAll === 'function') {
+      const pNodes = Array.from(cell.querySelectorAll('p'));
+      if (pNodes.length) {
+        lines = pNodes.map((node) => node.innerText || node.textContent || '');
+      } else {
+        lines = String(cell.innerText || cell.textContent || '').split(/\r?\n/);
+      }
+    } else {
+      lines = String(cell.innerText || cell.textContent || '').split(/\r?\n/);
+    }
+
+    const cleanedLines = lines.map((line) => normalize(line)).filter(Boolean);
+    const specParts = [];
+    let skuId = '';
+    let extCode = '';
+    for (const line of cleanedLines) {
+      const skuIdMatch = line.match(/^SKU\s*ID\s*[:：]\s*(.+)$/i);
+      if (skuIdMatch) {
+        skuId = skuIdMatch[1].replace(/\s+/g, '');
+        continue;
+      }
+      const extCodeMatch = line.match(/^(?:SKU\s*)?货号\s*[:：]\s*(.+)$/i);
+      if (extCodeMatch) {
+        extCode = extCodeMatch[1].replace(/\s+/g, '');
+        continue;
+      }
+      let remainder = line;
+      const inlineSkuId = remainder.match(/SKU\s*ID\s*[:：]\s*([A-Za-z0-9_-]+)/i);
+      if (inlineSkuId) {
+        if (!skuId) {
+          skuId = inlineSkuId[1];
+        }
+        remainder = remainder.replace(inlineSkuId[0], ' ');
+      }
+      const inlineExtCode = remainder.match(/(?:SKU\s*)?货号\s*[:：]\s*([^\s]+)/i);
+      if (inlineExtCode) {
+        if (!extCode) {
+          extCode = inlineExtCode[1];
+        }
+        remainder = remainder.replace(inlineExtCode[0], ' ');
+      }
+      remainder = normalize(remainder);
+      if (remainder) {
+        specParts.push(remainder);
+      }
+    }
+
+    return {
+      skuSpec: normalize(specParts.join(' ')),
+      skuId,
+      extCode,
+      rawLines: cleanedLines,
+    };
+  }
+
+  function extractOrderNoFromCell(cell) {
+    const text = typeof cell === 'string'
+      ? normalize(cell)
+      : normalize(cell && (cell.innerText || cell.textContent) || '');
+    if (!text) {
+      return '';
+    }
+    const token = text.match(/\b[A-Z]{2,}[0-9]{6,}\b/);
+    return token ? token[0] : text.split(/\s+/)[0];
+  }
+
+  function matchPriceRule(rules, rowData) {
+    const list = Array.isArray(rules) ? rules : [];
+    const price = Number(rowData && rowData.price);
+    if (!Number.isFinite(price)) {
+      return null;
+    }
+
+    const skuSpec = normalize(rowData && rowData.skuSpec || '');
+    const name = normalize(rowData && rowData.name || '');
+
+    if (skuSpec) {
+      const skuSpecLower = skuSpec.toLowerCase();
+      const skuFloorRules = list.filter((rule) => rule && rule.mode === 'sku_floor' && normalize(rule.sku));
+      const exactMatch = skuFloorRules.find((rule) => normalize(rule.sku).toLowerCase() === skuSpecLower) || null;
+      let matchedSkuRule = exactMatch;
+      let matchedBy = 'sku_exact';
+      if (!matchedSkuRule) {
+        let bestLen = -1;
+        for (const rule of skuFloorRules) {
+          const pattern = normalize(rule.sku).toLowerCase();
+          if (pattern && skuSpecLower.includes(pattern) && pattern.length > bestLen) {
+            bestLen = pattern.length;
+            matchedSkuRule = rule;
+            matchedBy = 'sku_includes';
+          }
+        }
+      }
+      if (matchedSkuRule) {
+        const floorPrice = Number(matchedSkuRule.floorPrice);
+        const action = price >= floorPrice ? '调整' : '不调整';
+        return {
+          rule: matchedSkuRule,
+          mode: 'sku_floor',
+          action,
+          matchedBy,
+          ruleLabel: `SKU:${matchedSkuRule.sku}|底价${floorPrice}`,
+        };
+      }
+    }
+
+    if (name) {
+      const legacyRule = list.find((rule) => (
+        rule
+        && rule.mode !== 'sku_floor'
+        && rule.kw
+        && name.includes(rule.kw)
+        && price >= rule.min
+        && price <= rule.max
+      )) || null;
+      if (legacyRule) {
+        const minLabel = Number.isFinite(legacyRule.min) ? legacyRule.min : '';
+        const maxLabel = Number.isFinite(legacyRule.max) ? legacyRule.max : '';
+        return {
+          rule: legacyRule,
+          mode: 'legacy_kw',
+          action: legacyRule.action === '不调整' ? '不调整' : '调整',
+          matchedBy: 'legacy_kw',
+          ruleLabel: `${legacyRule.kw}[${minLabel}~${maxLabel}]`,
+        };
+      }
+    }
+
+    return null;
+  }
+
+  function resolvePriceRuleFinalAction(action, currentPrice, targetPrice, protectDiff, protectDiffLimit) {
+    const limit = Math.max(0, toFloat(protectDiffLimit, 1));
+    if (
+      protectDiff
+      && Number.isFinite(currentPrice)
+      && Number.isFinite(targetPrice)
+    ) {
+      const diff = Math.round(Math.abs(currentPrice - targetPrice) * 1e6) / 1e6;
+      if (diff > limit) {
+        return {
+          finalAction: '不调整',
+          protectedByDiff: true,
+        };
+      }
+    }
+    return {
+      finalAction: action === '不调整' ? '不调整' : '调整',
+      protectedByDiff: false,
+    };
+  }
+
+  function matchModalRuleForRow(rowInfo, selectedRules, usedIndexes, fallbackIndex) {
+    const list = Array.isArray(selectedRules) ? selectedRules : [];
+    const used = usedIndexes instanceof Set ? usedIndexes : new Set();
+    const orderNo = normalize(rowInfo && rowInfo.orderNo || '');
+    const skuId = normalize(rowInfo && rowInfo.skuId || '').replace(/\s+/g, '');
+    const rowText = normalize(rowInfo && rowInfo.rowText || '');
+
+    if (orderNo) {
+      const idx = list.findIndex((item, i) => !used.has(i) && item && item.orderNo && item.orderNo === orderNo);
+      if (idx >= 0) {
+        return { index: idx, matched: list[idx], matchedBy: 'orderNo' };
+      }
+    }
+    if (skuId) {
+      const idx = list.findIndex((item, i) => !used.has(i) && item && item.skuId && item.skuId === skuId);
+      if (idx >= 0) {
+        return { index: idx, matched: list[idx], matchedBy: 'skuId' };
+      }
+    }
+    if (rowText) {
+      const byOrderInText = list.findIndex((item, i) => !used.has(i) && item && item.orderNo && rowText.includes(item.orderNo));
+      if (byOrderInText >= 0) {
+        return { index: byOrderInText, matched: list[byOrderInText], matchedBy: 'orderNo_text' };
+      }
+      const bySkuIdInText = list.findIndex((item, i) => !used.has(i) && item && item.skuId && rowText.includes(item.skuId));
+      if (bySkuIdInText >= 0) {
+        return { index: bySkuIdInText, matched: list[bySkuIdInText], matchedBy: 'skuId_text' };
+      }
+    }
+    if (Number.isInteger(fallbackIndex) && fallbackIndex >= 0 && fallbackIndex < list.length && !used.has(fallbackIndex)) {
+      return { index: fallbackIndex, matched: list[fallbackIndex], matchedBy: 'index' };
+    }
+    const firstUnused = list.findIndex((_item, i) => !used.has(i));
+    if (firstUnused >= 0) {
+      return { index: firstUnused, matched: list[firstUnused], matchedBy: 'first_unused' };
+    }
+    return { index: -1, matched: null, matchedBy: 'none' };
   }
 
   function getValidRuleText(text) {
@@ -3134,6 +3373,7 @@
     const actionIdx = modalIdx.action >= 0 ? modalIdx.action : 7;
     const scrollContainer = findModalScrollContainer(modal);
     const processedFingerprints = new Set();
+    const usedSelectedIndexes = new Set();
     const preview = [];
     let actedCount = 0;
     let protectedCount = 0;
@@ -3155,16 +3395,39 @@
         newRows += 1;
         const cells = row.querySelectorAll('td');
         const cell = cells[actionIdx >= 0 ? Math.min(actionIdx, cells.length - 1) : Math.min(7, cells.length - 1)];
-        const matched = selectedRules[nextSelectedIndex];
+        const modalOrderNo = modalIdx.orderNo >= 0 && cells[modalIdx.orderNo]
+          ? extractOrderNoFromCell(cells[modalIdx.orderNo])
+          : '';
+        const modalSkuInfo = modalIdx.sku >= 0 && cells[modalIdx.sku]
+          ? extractSkuCellInfo(cells[modalIdx.sku])
+          : { skuSpec: '', skuId: '' };
+        const modalMatch = matchModalRuleForRow(
+          {
+            orderNo: modalOrderNo,
+            skuId: modalSkuInfo.skuId,
+            rowText: fingerprint,
+          },
+          selectedRules,
+          usedSelectedIndexes,
+          nextSelectedIndex,
+        );
+        const matched = modalMatch.matched;
         if (!matched || !cell) {
           unmatchedModalRows += 1;
           continue;
         }
+        usedSelectedIndexes.add(modalMatch.index);
         const currentPrice = modalIdx.currentPrice >= 0 ? toFloat(cells[modalIdx.currentPrice] && cells[modalIdx.currentPrice].innerText) : NaN;
         const targetPrice = modalIdx.targetPrice >= 0 ? toFloat(cells[modalIdx.targetPrice] && cells[modalIdx.targetPrice].innerText) : NaN;
-        let finalAction = matched.action;
-        if (matched.protectDiff && Number.isFinite(currentPrice) && Number.isFinite(targetPrice) && Math.abs(currentPrice - targetPrice) > matched.protectDiffLimit) {
-          finalAction = '不调整';
+        const resolved = resolvePriceRuleFinalAction(
+          matched.action,
+          currentPrice,
+          targetPrice,
+          matched.protectDiff,
+          matched.protectDiffLimit,
+        );
+        const finalAction = resolved.finalAction;
+        if (resolved.protectedByDiff) {
           protectedCount += 1;
         }
         const button = Array.from(cell.querySelectorAll('span,button,div,label')).find((el) => normalize(el.textContent || '') === finalAction);
@@ -3173,13 +3436,18 @@
           actedCount += 1;
         }
         preview.push({
+          orderNo: matched.orderNo || modalOrderNo,
+          skuId: matched.skuId || modalSkuInfo.skuId,
+          skuSpec: matched.skuSpec || modalSkuInfo.skuSpec,
           name: matched.name,
           price: matched.price,
           currentPrice,
           targetPrice,
           action: matched.action,
           finalAction,
-          keyword: matched.kw,
+          keyword: matched.ruleLabel || matched.kw,
+          ruleLabel: matched.ruleLabel || matched.kw,
+          matchedBy: modalMatch.matchedBy,
         });
         nextSelectedIndex += 1;
       }
@@ -3289,29 +3557,47 @@
     }
 
     const headers = Array.from(table.querySelectorAll('thead th, tr th')).map((th) => normalize(th.innerText || ''));
+    const orderNoIdx = headers.findIndex((text) => text === '单号' || text.includes('单号'));
     const nameIdx = headers.findIndex((text) => text.includes('货品信息'));
+    const skuIdx = headers.findIndex((text) => text === 'SKU' || text.toUpperCase().includes('SKU'));
     const priceIdx = headers.findIndex((text) => text.includes('调整后申报价'));
-    if (nameIdx < 0 || priceIdx < 0) {
+    const activeRules = Array.isArray(ruleConfig && ruleConfig.rules) ? ruleConfig.rules : [];
+    const hasSkuFloorRules = activeRules.some((rule) => rule && rule.mode === 'sku_floor');
+    const hasLegacyRules = activeRules.some((rule) => rule && rule.mode !== 'sku_floor');
+    if (priceIdx < 0 || (hasSkuFloorRules && skuIdx < 0) || (hasLegacyRules && nameIdx < 0)) {
       throw new Error('价格列表列识别失败');
     }
 
     const rows = Array.from(table.querySelectorAll('tbody tr')).filter((row) => visible(row));
     const selectedRules = [];
+    const requiredMaxIdx = Math.max(
+      priceIdx,
+      hasSkuFloorRules ? skuIdx : -1,
+      hasLegacyRules ? nameIdx : -1,
+    );
     for (const tr of rows) {
       await assertNotStopped(jobId);
       const tds = tr.querySelectorAll('td');
-      if (tds.length <= Math.max(nameIdx, priceIdx)) {
+      if (tds.length <= requiredMaxIdx) {
         continue;
       }
-      const name = normalize(tds[nameIdx] ? tds[nameIdx].innerText : '');
+      const orderNo = orderNoIdx >= 0 && tds[orderNoIdx] ? extractOrderNoFromCell(tds[orderNoIdx]) : '';
+      const name = nameIdx >= 0 && tds[nameIdx] ? normalize(tds[nameIdx].innerText || '') : '';
+      const skuInfo = skuIdx >= 0 && tds[skuIdx]
+        ? extractSkuCellInfo(tds[skuIdx])
+        : { skuSpec: '', skuId: '', extCode: '' };
       const price = toFloat(tds[priceIdx] ? tds[priceIdx].innerText : '');
       const td0 = tr.querySelector('td');
       const wrap = td0 ? (td0.querySelector('[role="checkbox"], input[type="checkbox"], [aria-checked]') || td0.firstElementChild || td0) : null;
-      if (!wrap || !name || !Number.isFinite(price)) {
+      if (!wrap || !Number.isFinite(price) || (!skuInfo.skuSpec && !name)) {
         continue;
       }
-      const matchedRule = (ruleConfig.rules || []).find((rule) => name.includes(rule.kw) && price >= rule.min && price <= rule.max) || null;
-      if (matchedRule) {
+      const matchResult = matchPriceRule(activeRules, {
+        skuSpec: skuInfo.skuSpec,
+        name,
+        price,
+      });
+      if (matchResult) {
         if (!setCheckboxChecked(wrap, true)) {
           await checkedSleep(jobId, 120, 60);
         }
@@ -3319,10 +3605,15 @@
           continue;
         }
         selectedRules.push({
+          orderNo,
+          skuId: skuInfo.skuId,
+          skuSpec: skuInfo.skuSpec,
           name,
           price,
-          action: matchedRule.action,
-          kw: matchedRule.kw,
+          action: matchResult.action,
+          kw: matchResult.ruleLabel,
+          ruleMode: matchResult.mode,
+          ruleLabel: matchResult.ruleLabel,
           protectDiff: !!ruleConfig.protectDiff,
           protectDiffLimit: Math.max(0, toFloat(ruleConfig.protectDiffLimit, 1)),
         });
@@ -3370,6 +3661,8 @@
 
     const modalHeaders = Array.from(modal.querySelectorAll('thead th, tr th')).map((th) => normalize(th.innerText || ''));
     const modalIdx = {
+      orderNo: modalHeaders.findIndex((text) => text === '单号' || text.includes('单号')),
+      sku: modalHeaders.findIndex((text) => text === 'SKU' || text.toUpperCase().includes('SKU')),
       currentPrice: modalHeaders.findIndex((text) => text.includes('当前申报价格') || text.includes('当前申报价')),
       targetPrice: modalHeaders.findIndex((text) => text.includes('调整后申报价格') || text.includes('调整后申报价')),
       action: modalHeaders.findIndex((text) => text.includes('是否调整申报价格') || text.includes('操作')),
@@ -4264,7 +4557,7 @@
               <span>开启价差保护，阈值</span>
               <input type="number" data-role="protect-limit" min="0" step="0.1" style="${inputStyle('64px')}">
             </label>
-            <div style="font-size:10px;opacity:.85;margin-bottom:5px;">每行格式：关键词|最小价|最大价|动作</div>
+            <div style="font-size:10px;opacity:.88;margin-bottom:5px;line-height:1.45;">每行格式：<code>SKU规格|底价</code>（例：<code>16in/40cm|15</code>，调整后价格 &gt;= 底价 选调整，&lt; 底价 选不调整；未命中不勾选）<br>兼容旧格式：<code>关键词|最小价|最大价|动作</code>（按货品信息匹配；支持 # 或 // 注释）</div>
             <textarea data-role="rule-text" style="width:100%;height:138px;resize:vertical;background:#0f1317;color:#f9fafb;border:1px solid #334155;border-radius:8px;padding:7px;font:11px/1.45 Consolas,monospace;"></textarea>
             <div data-role="rule-status" style="margin-top:6px;font-size:10px;color:#94a3b8;">规则输入后自动保存</div>
             <div style="margin-top:7px;display:flex;gap:6px;flex-wrap:wrap;">
@@ -4425,6 +4718,23 @@
     GM_registerMenuCommand('TEMU单店巡查脚本：停止', () => {
       stopJobFromUi().catch(console.error);
     });
+  }
+
+  // Node 测试仅加载纯规则函数，不创建面板，不请求页面。
+  if (typeof module === 'object' && module.exports) {
+    module.exports = {
+      SCRIPT_VERSION,
+      DEFAULT_RULES,
+      rulesToText,
+      textToRules,
+      inspectRuleText,
+      extractSkuCellInfo,
+      extractOrderNoFromCell,
+      matchPriceRule,
+      resolvePriceRuleFinalAction,
+      matchModalRuleForRow,
+    };
+    return;
   }
 
   bootPanel().catch(console.error);
