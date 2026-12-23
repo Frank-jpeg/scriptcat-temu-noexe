@@ -9,6 +9,9 @@ const {
   splitRuleTextForEditor,
   composeRuleTextFromEditor,
   collectNewSkuSpecs,
+  isLegacyCompatibleRuleText,
+  resolveStoredRuleText,
+  buildLegacySafeConfigRecord,
   extractSkuCellInfo,
   extractOrderNoFromCell,
   matchPriceRule,
@@ -17,7 +20,7 @@ const {
 } = require('../TEMU单店巡查脚本.user.js');
 
 test('默认规则为 SKU 底价格式且可往返序列化', () => {
-  assert.equal(SCRIPT_VERSION, '1.9.30');
+  assert.equal(SCRIPT_VERSION, '1.9.31');
   assert.ok(DEFAULT_RULES.length >= 3);
   assert.ok(DEFAULT_RULES.every((rule) => rule.mode === 'sku_floor'));
   const text = rulesToText(DEFAULT_RULES);
@@ -223,4 +226,69 @@ test('matchModalRuleForRow 按单号/SKU ID 优先匹配，无 ID 时回退顺�
 
   const m4 = matchModalRuleForRow({ orderNo: 'HJD000001', skuId: '111111', rowText: '' }, selected, used, 0);
   assert.equal(m4.matched, null);
+});
+
+test('独立 V2 键隔离旧版 v1.9.28 覆写且优先读取 SKU 底价规则', () => {
+  const legacyText = [
+    'Cushion|14.1|99|调整',
+    'Cushion|0|14|不调整',
+  ].join('\n');
+  const v2SkuText = [
+    '16in/40cm|15',
+    '18in/45cm|18',
+    '20in/50cm|20',
+    '22in/55cm|22',
+  ].join('\n');
+
+  assert.equal(isLegacyCompatibleRuleText(legacyText), true);
+  assert.equal(isLegacyCompatibleRuleText(v2SkuText), false);
+  assert.equal(isLegacyCompatibleRuleText('# 注释\nCushion|0|14|不调整'), false);
+  assert.equal(isLegacyCompatibleRuleText('Cushion｜0｜14｜不调整'), false);
+  assert.equal(isLegacyCompatibleRuleText(''), false);
+
+  // 保存 SKU 新规则时，CONFIG_KEY 保留旧版可解析的 4 段规则，防止后台未刷新 v1.9.28 标签页触发 repaired 覆写
+  const legacySafe = buildLegacySafeConfigRecord(
+    { ruleText: v2SkuText, lastValidRuleText: v2SkuText, protectDiff: true },
+    { ruleText: legacyText, lastValidRuleText: legacyText },
+  );
+  assert.equal(legacySafe.ruleText, legacyText);
+  assert.equal(legacySafe.lastValidRuleText, legacyText);
+  assert.equal(legacySafe.protectDiff, true);
+
+  // 若用户保存的本身是旧版 4 段规则，直接写入 CONFIG_KEY
+  const pureLegacySaved = buildLegacySafeConfigRecord(
+    { ruleText: legacyText, lastValidRuleText: legacyText },
+    { ruleText: '帽|0|10|不调整' },
+  );
+  assert.equal(pureLegacySaved.ruleText, legacyText);
+
+  // 读取时优先使用 V2 键中的 SKU 规则，即使 CONFIG_KEY 被旧版保留/写回旧规则也不丢
+  assert.equal(
+    resolveStoredRuleText(
+      { ruleText: legacyText, lastValidRuleText: legacyText },
+      { ruleText: v2SkuText, lastValidRuleText: v2SkuText },
+      '',
+    ),
+    v2SkuText,
+  );
+
+  // 首次升级尚无 V2 键时，平滑兼容旧版 CONFIG_KEY 规则
+  assert.equal(
+    resolveStoredRuleText(
+      { ruleText: legacyText, lastValidRuleText: legacyText },
+      null,
+      '',
+    ),
+    legacyText,
+  );
+
+  // V2 键与 CONFIG_KEY 都为空时回退 jobRuleText，再回退默认规则
+  assert.equal(
+    resolveStoredRuleText(null, null, '16in/40cm|15'),
+    '16in/40cm|15',
+  );
+  assert.equal(
+    resolveStoredRuleText(null, { ruleText: 'invalid|' }, ''),
+    rulesToText(DEFAULT_RULES),
+  );
 });

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TEMU单店巡查脚本
 // @namespace    https://local.temu.single.inspector
-// @version      1.9.30
+// @version      1.9.31
 // @description  单店铺 TEMU 巡查：抽检结果、JIT 逾期、合规中心、违规信息、VMI 未收货、价格申报、退货包裹、资金余额
 // @match        https://agentseller.temu.com/*
 // @match        https://seller.kuajingmaihuo.com/*
@@ -17,11 +17,12 @@
 (function () {
   'use strict';
 
-  const SCRIPT_VERSION = '1.9.30';
+  const SCRIPT_VERSION = '1.9.31';
   const APP_ID = '__temu_single_store_script_v8';
   const PANEL_ID = `${APP_ID}_panel`;
   const RESULT_DIALOG_ID = `${APP_ID}_result_dialog`;
   const CONFIG_KEY = `${APP_ID}_config`;
+  const PRICE_RULES_V2_KEY = `${APP_ID}_price_rules_v2`;
   const JOB_KEY = `${APP_ID}_job`;
   const RECENT_DAYS = 2;
   const SHIPPING_STALE_DAYS = 6;
@@ -1027,6 +1028,57 @@
     return rulesToText(DEFAULT_RULES);
   }
 
+  function isLegacyCompatibleRuleText(text) {
+    const raw = String(text || '');
+    const lines = raw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    if (!lines.length) {
+      return false;
+    }
+    for (const line of lines) {
+      if (line.startsWith('#') || line.startsWith('//') || line.includes('｜')) {
+        return false;
+      }
+      const parts = line.split('|').map((item) => item.trim());
+      if (parts.length !== 4 || !parts[0]) {
+        return false;
+      }
+    }
+    try {
+      const rules = textToRules(raw);
+      return rules.length > 0 && rules.every((rule) => rule.mode === 'legacy_kw');
+    } catch (_error) {
+      return false;
+    }
+  }
+
+  function resolveStoredRuleText(storedConfig, storedRulesV2, jobRuleText) {
+    return pickValidRuleText(
+      storedRulesV2 && storedRulesV2.ruleText,
+      storedRulesV2 && storedRulesV2.lastValidRuleText,
+      storedConfig && storedConfig.ruleText,
+      storedConfig && storedConfig.lastValidRuleText,
+      jobRuleText,
+      DEFAULT_CONFIG.lastValidRuleText,
+    );
+  }
+
+  function buildLegacySafeConfigRecord(configRecord, previousStoredConfig) {
+    const payload = Object.assign({}, configRecord || {});
+    if (isLegacyCompatibleRuleText(payload.ruleText)) {
+      return payload;
+    }
+    const prevRuleText = previousStoredConfig && isLegacyCompatibleRuleText(previousStoredConfig.ruleText)
+      ? previousStoredConfig.ruleText
+      : (previousStoredConfig && isLegacyCompatibleRuleText(previousStoredConfig.lastValidRuleText)
+        ? previousStoredConfig.lastValidRuleText
+        : '');
+    if (prevRuleText) {
+      payload.ruleText = prevRuleText;
+      payload.lastValidRuleText = prevRuleText;
+    }
+    return payload;
+  }
+
   function normalizeConfigRules(config, stored) {
     const next = Object.assign({}, config || {});
     const validRuleText = getValidRuleText(next.ruleText);
@@ -1037,6 +1089,8 @@
     }
     const fallbackRuleText = pickValidRuleText(
       next.lastValidRuleText,
+      stored && stored.v2RuleText,
+      stored && stored.v2LastValidRuleText,
       stored && stored.lastValidRuleText,
       stored && stored.ruleText,
       stored && stored.jobRuleText,
@@ -1104,6 +1158,7 @@
 
   async function loadConfig() {
     const stored = await gmGet(CONFIG_KEY, null);
+    const storedRulesV2 = await gmGet(PRICE_RULES_V2_KEY, null);
     const merged = Object.assign({}, DEFAULT_CONFIG, stored || {});
     merged.selectedChecks = Object.assign({}, DEFAULT_CONFIG.selectedChecks, merged.selectedChecks || {});
     merged.lowPriorityVisible = !!merged.lowPriorityVisible;
@@ -1112,18 +1167,22 @@
     merged.lowDeclaredPriceThreshold = Math.max(0, toFloat(merged.lowDeclaredPriceThreshold, LOW_DECLARED_PRICE_THRESHOLD));
     merged.protectDiff = merged.protectDiff !== false;
     merged.protectDiffLimit = Math.max(0, toFloat(merged.protectDiffLimit, 1));
-    const fallbackSource = getValidRuleText(merged.ruleText)
-      ? stored
-      : Object.assign({}, stored || {}, { jobRuleText: await loadJobRuleTextFallback() });
-    const normalized = normalizeConfigRules(merged, fallbackSource);
-    if (normalized.repaired && stored) {
-      await gmSet(CONFIG_KEY, normalized.config);
-    }
-    return normalized.config;
+    const hasPrimaryRuleText = !!(
+      getValidRuleText(storedRulesV2 && storedRulesV2.ruleText)
+      || getValidRuleText(storedRulesV2 && storedRulesV2.lastValidRuleText)
+      || getValidRuleText(stored && stored.ruleText)
+      || getValidRuleText(stored && stored.lastValidRuleText)
+    );
+    const jobRuleText = hasPrimaryRuleText ? '' : await loadJobRuleTextFallback();
+    const resolvedRuleText = resolveStoredRuleText(stored, storedRulesV2, jobRuleText);
+    merged.ruleText = resolvedRuleText;
+    merged.lastValidRuleText = resolvedRuleText;
+    return merged;
   }
 
   async function saveConfig(config) {
     const stored = await gmGet(CONFIG_KEY, null);
+    const storedRulesV2 = await gmGet(PRICE_RULES_V2_KEY, null);
     const merged = Object.assign({}, DEFAULT_CONFIG, stored || {}, config || {});
     merged.selectedChecks = Object.assign(
       {},
@@ -1137,11 +1196,18 @@
     merged.lowDeclaredPriceThreshold = Math.max(0, toFloat(merged.lowDeclaredPriceThreshold, LOW_DECLARED_PRICE_THRESHOLD));
     merged.protectDiff = merged.protectDiff !== false;
     merged.protectDiffLimit = Math.max(0, toFloat(merged.protectDiffLimit, 1));
-    const fallbackSource = getValidRuleText(merged.ruleText)
-      ? stored
-      : Object.assign({}, stored || {}, { jobRuleText: await loadJobRuleTextFallback() });
+    const fallbackSource = Object.assign({}, stored || {}, {
+      v2RuleText: storedRulesV2 && storedRulesV2.ruleText,
+      v2LastValidRuleText: storedRulesV2 && storedRulesV2.lastValidRuleText,
+      jobRuleText: getValidRuleText(merged.ruleText) ? '' : await loadJobRuleTextFallback(),
+    });
     const normalized = normalizeConfigRules(merged, fallbackSource);
-    await gmSet(CONFIG_KEY, normalized.config);
+    await gmSet(PRICE_RULES_V2_KEY, {
+      ruleText: normalized.config.ruleText,
+      lastValidRuleText: normalized.config.lastValidRuleText,
+      updatedAt: Date.now(),
+    });
+    await gmSet(CONFIG_KEY, buildLegacySafeConfigRecord(normalized.config, stored));
     return normalized.config;
   }
 
@@ -4609,7 +4675,10 @@
       ruleTextInput.value = savedConfig.ruleText;
     }
     syncGridFromRuleText(panel, savedConfig.ruleText);
-    renderRuleStatus(panel, savedConfig.ruleText);
+    const savedState = renderRuleStatus(panel, savedConfig.ruleText);
+    if (savedState && savedState.ok) {
+      setRuleStatusMessage(panel, savedState.text.replace(/^已自动保存/, '已保存'), '#86efac');
+    }
     scheduleRender();
   }
 
@@ -5104,6 +5173,9 @@
       splitRuleTextForEditor,
       composeRuleTextFromEditor,
       collectNewSkuSpecs,
+      isLegacyCompatibleRuleText,
+      resolveStoredRuleText,
+      buildLegacySafeConfigRecord,
       extractSkuCellInfo,
       extractOrderNoFromCell,
       matchPriceRule,
