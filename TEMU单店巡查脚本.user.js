@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TEMU单店巡查脚本
 // @namespace    https://local.temu.single.inspector
-// @version      1.9.29
+// @version      1.9.30
 // @description  单店铺 TEMU 巡查：抽检结果、JIT 逾期、合规中心、违规信息、VMI 未收货、价格申报、退货包裹、资金余额
 // @match        https://agentseller.temu.com/*
 // @match        https://seller.kuajingmaihuo.com/*
@@ -17,7 +17,7 @@
 (function () {
   'use strict';
 
-  const SCRIPT_VERSION = '1.9.29';
+  const SCRIPT_VERSION = '1.9.30';
   const APP_ID = '__temu_single_store_script_v8';
   const PANEL_ID = `${APP_ID}_panel`;
   const RESULT_DIALOG_ID = `${APP_ID}_result_dialog`;
@@ -101,6 +101,10 @@
   let renderTimer = null;
   let engineRunning = false;
   let uiActionPending = false;
+  let ruleEditorDirty = false;
+  let ruleEditorLegacyLines = [];
+  let ruleEditorCommentLines = [];
+  let ruleEditorSyncedText = null;
 
   function normalize(value) {
     return String(value || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
@@ -684,6 +688,125 @@
         color: '#fca5a5',
       };
     }
+  }
+
+  function splitRuleTextForEditor(text) {
+    const skuRows = [];
+    const legacyLines = [];
+    const commentLines = [];
+    const invalidLines = [];
+    const rawLines = String(text || '').split(/\r?\n/);
+    for (const rawLine of rawLines) {
+      const trimmed = rawLine.trim();
+      if (!trimmed) {
+        continue;
+      }
+      if (trimmed.startsWith('#') || trimmed.startsWith('//')) {
+        commentLines.push(trimmed);
+        continue;
+      }
+      const parts = trimmed.split(/[|｜]/).map((item) => item.trim());
+      if (parts.length === 2) {
+        skuRows.push({ sku: parts[0], floorPrice: parts[1] });
+      } else if (parts.length === 4) {
+        legacyLines.push(trimmed);
+      } else {
+        invalidLines.push(trimmed);
+      }
+    }
+    return {
+      skuRows,
+      legacyLines,
+      commentLines,
+      invalidLines,
+    };
+  }
+
+  function composeRuleTextFromEditor(skuRows, legacyLines = [], commentLines = []) {
+    const out = [];
+    for (const line of Array.isArray(commentLines) ? commentLines : []) {
+      const trimmed = String(line || '').trim();
+      if (trimmed) {
+        out.push(trimmed);
+      }
+    }
+    for (const row of Array.isArray(skuRows) ? skuRows : []) {
+      if (!row) {
+        continue;
+      }
+      const sku = String(row.sku ?? '').trim();
+      const floor = String(row.floorPrice ?? '').trim();
+      if (!sku && !floor) {
+        continue;
+      }
+      out.push(`${sku}|${floor}`);
+    }
+    for (const line of Array.isArray(legacyLines) ? legacyLines : []) {
+      const trimmed = String(line || '').trim();
+      if (trimmed) {
+        out.push(trimmed);
+      }
+    }
+    return out.join('\n');
+  }
+
+  function collectNewSkuSpecs(pageSpecs, existingSkuRows) {
+    const existingKeys = new Set(
+      (Array.isArray(existingSkuRows) ? existingSkuRows : [])
+        .map((row) => normalize(row && row.sku || '').toLowerCase())
+        .filter(Boolean),
+    );
+    const added = [];
+    for (const rawSpec of Array.isArray(pageSpecs) ? pageSpecs : []) {
+      const spec = normalize(rawSpec);
+      if (!spec) {
+        continue;
+      }
+      const key = spec.toLowerCase();
+      if (existingKeys.has(key)) {
+        continue;
+      }
+      existingKeys.add(key);
+      added.push(spec);
+    }
+    return added;
+  }
+
+  function extractCurrentPageSkuSpecs() {
+    if (typeof document === 'undefined') {
+      return [];
+    }
+    const table = Array.from(document.querySelectorAll('table')).find((entry) => {
+      const text = normalize(entry.innerText || '');
+      return text.includes('货品信息') && text.includes('调整后申报价格');
+    });
+    if (!table) {
+      return [];
+    }
+    const headers = Array.from(table.querySelectorAll('thead th, tr th')).map((th) => normalize(th.innerText || ''));
+    const skuIdx = headers.findIndex((text) => text === 'SKU' || text.toUpperCase().includes('SKU'));
+    if (skuIdx < 0) {
+      return [];
+    }
+    const seen = new Set();
+    const specs = [];
+    const rows = Array.from(table.querySelectorAll('tbody tr')).filter((row) => visible(row));
+    for (const tr of rows) {
+      const tds = tr.querySelectorAll('td');
+      if (tds.length <= skuIdx) {
+        continue;
+      }
+      const info = extractSkuCellInfo(tds[skuIdx]);
+      if (!info.skuSpec) {
+        continue;
+      }
+      const key = info.skuSpec.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        specs.push(info.skuSpec);
+      }
+    }
+    return specs;
   }
 
   function extractSkuCellInfo(cell) {
@@ -4176,8 +4299,16 @@
       if (!Object.values(config.selectedChecks || {}).some(Boolean)) {
         throw new Error('请至少勾选一个巡查项目');
       }
+      if (config.selectedChecks.price_rule) {
+        const ruleState = inspectRuleText(config.ruleText);
+        if (!ruleState.ok) {
+          throw new Error(`价格规则未填写完整：${ruleState.text.replace(/^规则未保存：/, '')}`);
+        }
+      }
       blurRuleTextEditor();
       const savedConfig = await saveConfig(config);
+      ruleEditorDirty = false;
+      ruleEditorSyncedText = savedConfig.ruleText;
       const job = createJob(savedConfig);
       await saveJob(job);
       if (job.enabledChecks.price_rule) {
@@ -4206,9 +4337,15 @@
         return;
       }
       const config = await readConfigFromUi();
+      const ruleState = inspectRuleText(config.ruleText);
+      if (!ruleState.ok) {
+        throw new Error(`价格规则未填写完整：${ruleState.text.replace(/^规则未保存：/, '')}`);
+      }
       const selectedChecks = Object.fromEntries(CHECK_ITEMS.map((item) => [item.key, item.key === 'price_rule']));
       blurRuleTextEditor();
       const savedConfig = await saveConfig(config);
+      ruleEditorDirty = false;
+      ruleEditorSyncedText = savedConfig.ruleText;
       const job = createJob(Object.assign({}, savedConfig, { selectedChecks }));
       await saveJob(job);
       await appendJobLog('INFO', `价格规则已加载 ${job.ruleConfig.rules.length} 条`);
@@ -4259,16 +4396,194 @@
     await clearJob();
   }
 
+  function isRuleEditorFocused(panel) {
+    if (!panel || !document.activeElement) {
+      return false;
+    }
+    const ruleTextInput = panel.querySelector('[data-role="rule-text"]');
+    const rowsWrap = panel.querySelector('[data-role="sku-rule-rows"]');
+    return document.activeElement === ruleTextInput || !!(rowsWrap && rowsWrap.contains(document.activeElement));
+  }
+
+  function setRuleStatusMessage(panel, text, color) {
+    if (!panel) {
+      return;
+    }
+    const statusEl = panel.querySelector('[data-role="rule-status"]');
+    if (!statusEl) {
+      return;
+    }
+    statusEl.textContent = text;
+    statusEl.style.color = color;
+  }
+
+  function createSkuRuleRowEl(row) {
+    const skuValue = row && row.sku != null ? String(row.sku) : '';
+    const floorValue = row && row.floorPrice != null ? String(row.floorPrice) : '';
+    const lineEl = document.createElement('div');
+    lineEl.setAttribute('data-role', 'sku-rule-row');
+    lineEl.style.cssText = 'display:flex;align-items:center;gap:5px;';
+    lineEl.innerHTML = `
+      <input type="text" data-role="sku-rule-spec" placeholder="例：16in/40cm" value="${escapeHtml(skuValue)}" style="flex:1 1 auto;min-width:0;padding:4px 6px;border-radius:6px;border:1px solid #334155;background:#0f1317;color:#f9fafb;font-size:11px;">
+      <input type="number" data-role="sku-rule-floor" min="0" step="0.01" placeholder="底价" value="${escapeHtml(floorValue)}" style="width:74px;flex:0 0 74px;padding:4px 6px;border-radius:6px;border:1px solid #334155;background:#0f1317;color:#f9fafb;font-size:11px;">
+      <button type="button" data-role="remove-sku-rule" title="删除这一行" style="width:32px;flex:0 0 32px;border:1px solid #475569;border-radius:6px;background:#1e293b;color:#fca5a5;cursor:pointer;font-size:10.5px;padding:4px 0;">删</button>
+    `;
+    return lineEl;
+  }
+
+  function readGridSkuRows(panel) {
+    const rowsWrap = panel && panel.querySelector('[data-role="sku-rule-rows"]');
+    if (!rowsWrap) {
+      return [];
+    }
+    return Array.from(rowsWrap.querySelectorAll('[data-role="sku-rule-row"]')).map((rowEl) => ({
+      sku: (rowEl.querySelector('[data-role="sku-rule-spec"]') || {}).value || '',
+      floorPrice: (rowEl.querySelector('[data-role="sku-rule-floor"]') || {}).value || '',
+    }));
+  }
+
+  function renderLegacyRuleBanner(panel) {
+    const banner = panel && panel.querySelector('[data-role="legacy-rule-banner"]');
+    const textEl = panel && panel.querySelector('[data-role="legacy-rule-text"]');
+    if (!banner || !textEl) {
+      return;
+    }
+    if (ruleEditorLegacyLines.length > 0) {
+      banner.style.display = 'flex';
+      textEl.textContent = `另有 ${ruleEditorLegacyLines.length} 条旧版关键词规则生效中`;
+    } else {
+      banner.style.display = 'none';
+      textEl.textContent = '';
+    }
+  }
+
+  function syncGridFromRuleText(panel, ruleText) {
+    const rowsWrap = panel && panel.querySelector('[data-role="sku-rule-rows"]');
+    if (!rowsWrap) {
+      return;
+    }
+    const parsed = splitRuleTextForEditor(ruleText);
+    ruleEditorLegacyLines = parsed.legacyLines;
+    ruleEditorCommentLines = parsed.commentLines;
+    rowsWrap.innerHTML = '';
+    const rowsToRender = parsed.skuRows.length ? parsed.skuRows : [{ sku: '', floorPrice: '' }];
+    for (const row of rowsToRender) {
+      rowsWrap.appendChild(createSkuRuleRowEl(row));
+    }
+    renderLegacyRuleBanner(panel);
+    ruleEditorSyncedText = ruleText;
+  }
+
+  async function syncRuleTextFromGrid(panel, options = {}) {
+    const autoSave = options.autoSave !== false;
+    const ruleTextInput = panel && panel.querySelector('[data-role="rule-text"]');
+    if (!panel || !ruleTextInput) {
+      return { composed: '', state: null };
+    }
+    const skuRows = readGridSkuRows(panel);
+    const composed = composeRuleTextFromEditor(skuRows, ruleEditorLegacyLines, ruleEditorCommentLines);
+    ruleTextInput.value = composed;
+    const state = renderRuleStatus(panel, composed);
+    if (state && state.ok) {
+      if (autoSave) {
+        const nextConfig = await readConfigFromUi();
+        const savedConfig = await saveConfig(nextConfig);
+        ruleEditorSyncedText = savedConfig.ruleText;
+        ruleEditorDirty = false;
+      }
+    } else {
+      ruleEditorDirty = true;
+    }
+    return { composed, state };
+  }
+
+  function addSkuRuleRowFromUi() {
+    const panel = document.getElementById(PANEL_ID);
+    const rowsWrap = panel && panel.querySelector('[data-role="sku-rule-rows"]');
+    if (!rowsWrap) {
+      return;
+    }
+    const rowEl = createSkuRuleRowEl({ sku: '', floorPrice: '' });
+    rowsWrap.appendChild(rowEl);
+    rowsWrap.scrollTop = rowsWrap.scrollHeight;
+    ruleEditorDirty = true;
+    const specInput = rowEl.querySelector('[data-role="sku-rule-spec"]');
+    if (specInput) {
+      specInput.focus();
+    }
+  }
+
+  async function extractPageSkusToGridFromUi() {
+    const panel = document.getElementById(PANEL_ID);
+    const rowsWrap = panel && panel.querySelector('[data-role="sku-rule-rows"]');
+    const ruleTextInput = panel && panel.querySelector('[data-role="rule-text"]');
+    if (!panel || !rowsWrap || !ruleTextInput) {
+      return;
+    }
+    const pageSpecs = extractCurrentPageSkuSpecs();
+    if (!pageSpecs.length) {
+      setRuleStatusMessage(panel, '当前页未识别到 SKU 列表（请先打开价格申报页）', '#fcd34d');
+      return;
+    }
+    const newSpecs = collectNewSkuSpecs(pageSpecs, readGridSkuRows(panel));
+    if (!newSpecs.length) {
+      setRuleStatusMessage(panel, `当前页 ${pageSpecs.length} 个 SKU 规格已全部在格子中`, '#93c5fd');
+      return;
+    }
+    // 清除纯空白占位行，避免多余空行
+    Array.from(rowsWrap.querySelectorAll('[data-role="sku-rule-row"]')).forEach((rowEl) => {
+      const skuVal = ((rowEl.querySelector('[data-role="sku-rule-spec"]') || {}).value || '').trim();
+      const floorVal = ((rowEl.querySelector('[data-role="sku-rule-floor"]') || {}).value || '').trim();
+      if (!skuVal && !floorVal) {
+        rowEl.remove();
+      }
+    });
+    let firstAddedFloorInput = null;
+    for (const spec of newSpecs) {
+      const rowEl = createSkuRuleRowEl({ sku: spec, floorPrice: '' });
+      rowsWrap.appendChild(rowEl);
+      if (!firstAddedFloorInput) {
+        firstAddedFloorInput = rowEl.querySelector('[data-role="sku-rule-floor"]');
+      }
+    }
+    rowsWrap.scrollTop = rowsWrap.scrollHeight;
+    ruleEditorDirty = true;
+    ruleTextInput.value = composeRuleTextFromEditor(readGridSkuRows(panel), ruleEditorLegacyLines, ruleEditorCommentLines);
+    setRuleStatusMessage(panel, `已填入 ${newSpecs.length} 个当前页 SKU，补填底价即可自动保存`, '#93c5fd');
+    if (firstAddedFloorInput) {
+      firstAddedFloorInput.focus();
+    }
+  }
+
+  async function clearLegacyRulesFromUi() {
+    const panel = document.getElementById(PANEL_ID);
+    if (!panel) {
+      return;
+    }
+    ruleEditorLegacyLines = [];
+    renderLegacyRuleBanner(panel);
+    ruleEditorDirty = true;
+    const { state } = await syncRuleTextFromGrid(panel, { autoSave: true });
+    if (!state || !state.ok) {
+      setRuleStatusMessage(panel, '旧规则已清空，请至少填写 1 行 SKU 规格与底价', '#fcd34d');
+    }
+  }
+
   async function restoreDefaultRulesFromUi() {
     const panel = document.getElementById(PANEL_ID);
     if (!panel) {
       return;
     }
-    panel.querySelector('[data-role="rule-text"]').value = rulesToText(DEFAULT_RULES);
+    const defaultText = rulesToText(DEFAULT_RULES);
+    panel.querySelector('[data-role="rule-text"]').value = defaultText;
     panel.querySelector('[data-role="protect-diff"]').checked = true;
     panel.querySelector('[data-role="protect-limit"]').value = '1';
+    syncGridFromRuleText(panel, defaultText);
+    ruleEditorDirty = false;
     const config = await readConfigFromUi();
-    await saveConfig(config);
+    const savedConfig = await saveConfig(config);
+    ruleEditorSyncedText = savedConfig.ruleText;
+    renderRuleStatus(panel, savedConfig.ruleText);
     scheduleRender();
   }
 
@@ -4277,21 +4592,31 @@
     if (!panel) {
       return;
     }
+    const ruleTextInput = panel.querySelector('[data-role="rule-text"]');
+    if (ruleTextInput && document.activeElement !== ruleTextInput) {
+      ruleTextInput.value = composeRuleTextFromEditor(readGridSkuRows(panel), ruleEditorLegacyLines, ruleEditorCommentLines);
+    }
+    const state = renderRuleStatus(panel, ruleTextInput ? ruleTextInput.value : '');
+    if (!state || !state.ok) {
+      ruleEditorDirty = true;
+      return;
+    }
     const config = await readConfigFromUi();
     const savedConfig = await saveConfig(config);
-    const ruleTextInput = panel.querySelector('[data-role="rule-text"]');
-    if (ruleTextInput && savedConfig.ruleText !== config.ruleText) {
+    ruleEditorDirty = false;
+    ruleEditorSyncedText = savedConfig.ruleText;
+    if (ruleTextInput && savedConfig.ruleText !== ruleTextInput.value) {
       ruleTextInput.value = savedConfig.ruleText;
     }
+    syncGridFromRuleText(panel, savedConfig.ruleText);
     renderRuleStatus(panel, savedConfig.ruleText);
     scheduleRender();
   }
 
   function blurRuleTextEditor() {
     const panel = document.getElementById(PANEL_ID);
-    const ruleTextInput = panel && panel.querySelector('[data-role="rule-text"]');
-    if (ruleTextInput && document.activeElement === ruleTextInput) {
-      ruleTextInput.blur();
+    if (panel && isRuleEditorFocused(panel) && document.activeElement && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
     }
   }
 
@@ -4455,13 +4780,16 @@
     if (document.activeElement !== lowDeclaredPriceThresholdInput) {
       lowDeclaredPriceThresholdInput.value = String(config.lowDeclaredPriceThreshold ?? LOW_DECLARED_PRICE_THRESHOLD);
     }
-    const ruleText = document.activeElement === ruleTextInput
-      ? ruleTextInput.value
-      : (config.ruleText || rulesToText(DEFAULT_RULES));
-    if (document.activeElement !== ruleTextInput) {
-      ruleTextInput.value = ruleText;
+    const configRuleText = config.ruleText || rulesToText(DEFAULT_RULES);
+    if (!isRuleEditorFocused(panel) && !ruleEditorDirty) {
+      if (ruleTextInput.value !== configRuleText) {
+        ruleTextInput.value = configRuleText;
+      }
+      if (ruleEditorSyncedText !== configRuleText) {
+        syncGridFromRuleText(panel, configRuleText);
+      }
+      renderRuleStatus(panel, configRuleText);
     }
-    renderRuleStatus(panel, ruleText);
 
     const running = job && job.status === 'running';
     panel.querySelector('[data-role="start"]').disabled = running || uiActionPending;
@@ -4557,13 +4885,31 @@
               <span>开启价差保护，阈值</span>
               <input type="number" data-role="protect-limit" min="0" step="0.1" style="${inputStyle('64px')}">
             </label>
-            <div style="font-size:10px;opacity:.88;margin-bottom:5px;line-height:1.45;">每行格式：<code>SKU规格|底价</code>（例：<code>16in/40cm|15</code>，调整后价格 &gt;= 底价 选调整，&lt; 底价 选不调整；未命中不勾选）<br>兼容旧格式：<code>关键词|最小价|最大价|动作</code>（按货品信息匹配；支持 # 或 // 注释）</div>
-            <textarea data-role="rule-text" style="width:100%;height:138px;resize:vertical;background:#0f1317;color:#f9fafb;border:1px solid #334155;border-radius:8px;padding:7px;font:11px/1.45 Consolas,monospace;"></textarea>
-            <div data-role="rule-status" style="margin-top:6px;font-size:10px;color:#94a3b8;">规则输入后自动保存</div>
-            <div style="margin-top:7px;display:flex;gap:6px;flex-wrap:wrap;">
-              <button data-role="save-rules" style="${buttonStyle('#2563eb')}">保存规则</button>
-              <button data-role="restore-rules" style="${buttonStyle('#4b5563')}">恢复默认规则</button>
+            <div style="font-size:10px;color:#94a3b8;margin-bottom:6px;line-height:1.45;">
+              填 SKU 规格和底价：新价 &gt;= 底价选<strong style="color:#86efac;">调整</strong>，&lt; 底价选<strong style="color:#fca5a5;">不调整</strong>；未填的 SKU 不勾选留给人工
             </div>
+            <div style="display:flex;align-items:center;gap:5px;margin-bottom:4px;font-size:10px;color:#94a3b8;padding:0 2px;">
+              <span style="flex:1 1 auto;">SKU 规格</span>
+              <span style="width:74px;flex:0 0 74px;">底价 (¥)</span>
+              <span style="width:32px;flex:0 0 32px;text-align:center;">操作</span>
+            </div>
+            <div data-role="sku-rule-rows" style="display:flex;flex-direction:column;gap:5px;max-height:185px;overflow-y:auto;padding-right:2px;"></div>
+            <div data-role="legacy-rule-banner" style="display:none;margin-top:6px;padding:5px 7px;border:1px dashed #475569;border-radius:6px;background:#0f172a;font-size:10px;color:#cbd5e1;align-items:center;justify-content:space-between;gap:6px;">
+              <span data-role="legacy-rule-text"></span>
+              <button type="button" data-role="clear-legacy-rules" style="border:1px solid #64748b;border-radius:5px;background:#1e293b;color:#fca5a5;cursor:pointer;font-size:10px;padding:2px 6px;flex:0 0 auto;">清空旧规则</button>
+            </div>
+            <div style="margin-top:7px;display:flex;gap:5px;flex-wrap:wrap;">
+              <button type="button" data-role="add-sku-rule" style="${buttonStyle('#0f766e')}">+ 添加一行</button>
+              <button type="button" data-role="extract-page-skus" style="${buttonStyle('#0284c7')}">提取当前页SKU</button>
+              <button type="button" data-role="save-rules" style="${buttonStyle('#2563eb')}">保存规则</button>
+              <button type="button" data-role="restore-rules" style="${buttonStyle('#4b5563')}">恢复默认</button>
+            </div>
+            <div data-role="rule-status" style="margin-top:6px;font-size:10px;color:#94a3b8;">规则输入后自动保存</div>
+            <details data-role="rule-text-details" style="margin-top:7px;border-top:1px dashed #30363d;padding-top:6px;">
+              <summary style="cursor:pointer;font-size:10px;color:#93c5fd;user-select:none;">批量文本编辑（跨店复制粘贴 / 查看旧规则）</summary>
+              <div style="font-size:9.5px;color:#94a3b8;margin:4px 0;">每行 <code>SKU规格|底价</code>；兼容旧格式 <code>关键词|最小价|最大价|动作</code></div>
+              <textarea data-role="rule-text" style="width:100%;height:110px;resize:vertical;background:#0f1317;color:#f9fafb;border:1px solid #334155;border-radius:8px;padding:6px;font:10.5px/1.4 Consolas,monospace;"></textarea>
+            </details>
           </div>
         </details>
 
@@ -4598,8 +4944,31 @@
     panel.querySelector('[data-role="stop"]').addEventListener('click', () => stopJobFromUi().catch(console.error));
     panel.querySelector('[data-role="copy"]').addEventListener('click', () => copySummaryFromUi().catch(console.error));
     panel.querySelector('[data-role="clear"]').addEventListener('click', () => clearResultFromUi().catch(console.error));
+    panel.querySelector('[data-role="add-sku-rule"]').addEventListener('click', () => addSkuRuleRowFromUi());
+    panel.querySelector('[data-role="extract-page-skus"]').addEventListener('click', () => extractPageSkusToGridFromUi().catch(console.error));
+    panel.querySelector('[data-role="clear-legacy-rules"]').addEventListener('click', () => clearLegacyRulesFromUi().catch(console.error));
     panel.querySelector('[data-role="save-rules"]').addEventListener('click', () => saveRulesFromUi().catch(console.error));
     panel.querySelector('[data-role="restore-rules"]').addEventListener('click', () => restoreDefaultRulesFromUi().catch(console.error));
+
+    const skuRuleRowsWrap = panel.querySelector('[data-role="sku-rule-rows"]');
+    skuRuleRowsWrap.addEventListener('input', () => {
+      syncRuleTextFromGrid(panel, { autoSave: true }).catch(console.error);
+    });
+    skuRuleRowsWrap.addEventListener('click', (event) => {
+      const removeBtn = event.target && event.target.closest ? event.target.closest('[data-role="remove-sku-rule"]') : null;
+      if (!removeBtn) {
+        return;
+      }
+      const rowEl = removeBtn.closest('[data-role="sku-rule-row"]');
+      if (rowEl) {
+        rowEl.remove();
+      }
+      if (!skuRuleRowsWrap.querySelector('[data-role="sku-rule-row"]')) {
+        skuRuleRowsWrap.appendChild(createSkuRuleRowEl({ sku: '', floorPrice: '' }));
+      }
+      ruleEditorDirty = true;
+      syncRuleTextFromGrid(panel, { autoSave: true }).catch(console.error);
+    });
     panel.querySelectorAll('[data-role="open-check-link"]').forEach((button) => {
       button.addEventListener('click', (event) => {
         event.preventDefault();
@@ -4642,12 +5011,16 @@
 
     const ruleTextInput = panel.querySelector('[data-role="rule-text"]');
     ruleTextInput.addEventListener('input', async () => {
+      ruleEditorDirty = true;
+      syncGridFromRuleText(panel, ruleTextInput.value);
       const ruleState = renderRuleStatus(panel, ruleTextInput.value);
       if (!ruleState || !ruleState.ok) {
         return;
       }
       const nextConfig = await readConfigFromUi();
-      await saveConfig(nextConfig);
+      const savedConfig = await saveConfig(nextConfig);
+      ruleEditorSyncedText = savedConfig.ruleText;
+      ruleEditorDirty = false;
     });
     ruleTextInput.addEventListener('change', async () => {
       await saveRulesFromUi();
@@ -4728,6 +5101,9 @@
       rulesToText,
       textToRules,
       inspectRuleText,
+      splitRuleTextForEditor,
+      composeRuleTextFromEditor,
+      collectNewSkuSpecs,
       extractSkuCellInfo,
       extractOrderNoFromCell,
       matchPriceRule,

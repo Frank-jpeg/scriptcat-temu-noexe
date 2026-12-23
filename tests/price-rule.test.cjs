@@ -6,6 +6,9 @@ const {
   rulesToText,
   textToRules,
   inspectRuleText,
+  splitRuleTextForEditor,
+  composeRuleTextFromEditor,
+  collectNewSkuSpecs,
   extractSkuCellInfo,
   extractOrderNoFromCell,
   matchPriceRule,
@@ -14,7 +17,7 @@ const {
 } = require('../TEMU单店巡查脚本.user.js');
 
 test('默认规则为 SKU 底价格式且可往返序列化', () => {
-  assert.equal(SCRIPT_VERSION, '1.9.29');
+  assert.equal(SCRIPT_VERSION, '1.9.30');
   assert.ok(DEFAULT_RULES.length >= 3);
   assert.ok(DEFAULT_RULES.every((rule) => rule.mode === 'sku_floor'));
   const text = rulesToText(DEFAULT_RULES);
@@ -70,6 +73,53 @@ test('非法规则文本给出明确报错', () => {
   assert.equal(badStatus.count, 0);
 });
 
+test('格子编辑器拆分、合成与当前页 SKU 去重提取', () => {
+  const raw = [
+    '# 店铺规则',
+    '16in/40cm|15',
+    '18in/45cm|18',
+    'Cushion|14.1|99|调整',
+  ].join('\n');
+
+  const split = splitRuleTextForEditor(raw);
+  assert.deepEqual(split.skuRows, [
+    { sku: '16in/40cm', floorPrice: '15' },
+    { sku: '18in/45cm', floorPrice: '18' },
+  ]);
+  assert.deepEqual(split.legacyLines, ['Cushion|14.1|99|调整']);
+  assert.deepEqual(split.commentLines, ['# 店铺规则']);
+
+  // 纯空白占位行忽略，半填行保留以触发校验报错
+  const composedValid = composeRuleTextFromEditor(
+    [
+      { sku: '16in/40cm', floorPrice: '15' },
+      { sku: '  ', floorPrice: '' },
+    ],
+    split.legacyLines,
+    split.commentLines,
+  );
+  assert.equal(composedValid, '# 店铺规则\n16in/40cm|15\nCushion|14.1|99|调整');
+  assert.equal(inspectRuleText(composedValid).ok, true);
+
+  const composedHalfFilled = composeRuleTextFromEditor(
+    [
+      { sku: '16in/40cm', floorPrice: '15' },
+      { sku: '20in/50cm', floorPrice: '' },
+    ],
+    [],
+    [],
+  );
+  assert.equal(composedHalfFilled, '16in/40cm|15\n20in/50cm|');
+  assert.equal(inspectRuleText(composedHalfFilled).ok, false);
+
+  // 提取当前页 SKU 时大小写不敏感去重，不重复添加已有项
+  const added = collectNewSkuSpecs(
+    ['16in/40cm', '16IN/40CM', '20in/50cm', '20in/50cm', '22in/55cm'],
+    split.skuRows,
+  );
+  assert.deepEqual(added, ['20in/50cm', '22in/55cm']);
+});
+
 test('extractSkuCellInfo 只提取规格文本，排除 SKU ID 和货号', () => {
   const domCell = {
     querySelectorAll(selector) {
@@ -104,38 +154,31 @@ test('matchPriceRule 底价边界、精确优先、最长子串优先、未命�
     'Cushion|0|14|不调整',
   ].join('\n'));
 
-  // 等于底价 -> 调整
   const atFloor = matchPriceRule(rules, { skuSpec: '16in/40cm', name: 'Cushion', price: 15 });
   assert.equal(atFloor.mode, 'sku_floor');
   assert.equal(atFloor.matchedBy, 'sku_exact');
   assert.equal(atFloor.action, '调整');
 
-  // 高于底价，且大小写不敏感 -> 调整
   const aboveFloor = matchPriceRule(rules, { skuSpec: '16IN/40CM', name: 'Cushion', price: 18.24 });
   assert.equal(aboveFloor.action, '调整');
   assert.equal(aboveFloor.matchedBy, 'sku_exact');
 
-  // 低于底价 -> 不调整（命中 16in/40cm 底价15，而不是更短的 40cm 底价12）
   const belowFloor = matchPriceRule(rules, { skuSpec: '16in/40cm', name: 'Cushion', price: 14.99 });
   assert.equal(belowFloor.rule.sku, '16in/40cm');
   assert.equal(belowFloor.action, '不调整');
 
-  // 子串匹配优先最长规格
   const subMatch = matchPriceRule(rules, { skuSpec: 'White 16in/40cm', name: 'Cushion', price: 14.5 });
   assert.equal(subMatch.matchedBy, 'sku_includes');
   assert.equal(subMatch.rule.sku, '16in/40cm');
   assert.equal(subMatch.action, '不调整');
 
-  // SKU 未命中时回退到旧版关键词规则
   const legacyFallback = matchPriceRule(rules, { skuSpec: '24in/60cm', name: 'Shaped Cushion', price: 13.5 });
   assert.equal(legacyFallback.mode, 'legacy_kw');
   assert.equal(legacyFallback.action, '不调整');
 
-  // SKU 与旧版规则都未命中 -> null（保持不勾选留给人工）
   const unmatched = matchPriceRule(rules, { skuSpec: '24in/60cm', name: 'Unlisted Item', price: 25 });
   assert.equal(unmatched, null);
 
-  // SKU ID / 货号不会误命中 SKU 规格规则
   const cellInfo = extractSkuCellInfo('24in/60cm\nSKU ID: 16in40cm\n货号:40cm-001');
   const noIdLeak = matchPriceRule(rules, { skuSpec: cellInfo.skuSpec, name: 'Unlisted Item', price: 10 });
   assert.equal(noIdLeak, null);
@@ -146,7 +189,6 @@ test('resolvePriceRuleFinalAction 保留价差保护并避免浮点误判', () =
   assert.equal(protectedRes.finalAction, '不调整');
   assert.equal(protectedRes.protectedByDiff, true);
 
-  // 19.30 - 18.20 = 1.1（IEEE754 原始值为 1.1000000000000014），等于阈值 1.1 不应触发保护
   const exactLimit = resolvePriceRuleFinalAction('调整', 19.30, 18.20, true, 1.1);
   assert.equal(exactLimit.finalAction, '调整');
   assert.equal(exactLimit.protectedByDiff, false);
@@ -164,25 +206,21 @@ test('matchModalRuleForRow 按单号/SKU ID 优先匹配，无 ID 时回退顺�
   ];
   const used = new Set();
 
-  // 弹窗顺序颠倒时仍按单号精准命中第 2 条
   const m1 = matchModalRuleForRow({ orderNo: 'HJD000002', skuId: '', rowText: '' }, selected, used, 0);
   assert.equal(m1.index, 1);
   assert.equal(m1.matchedBy, 'orderNo');
   used.add(m1.index);
 
-  // 无单号时按 SKU ID 命中第 1 条
   const m2 = matchModalRuleForRow({ orderNo: '', skuId: '111111', rowText: '' }, selected, used, 1);
   assert.equal(m2.index, 0);
   assert.equal(m2.matchedBy, 'skuId');
   used.add(m2.index);
 
-  // 都无 ID 时按未消费索引命中第 3 条
   const m3 = matchModalRuleForRow({ orderNo: '', skuId: '', rowText: 'other text' }, selected, used, 2);
   assert.equal(m3.index, 2);
   assert.equal(m3.matchedBy, 'index');
   used.add(m3.index);
 
-  // 全部消费后返回 null
   const m4 = matchModalRuleForRow({ orderNo: 'HJD000001', skuId: '111111', rowText: '' }, selected, used, 0);
   assert.equal(m4.matched, null);
 });
