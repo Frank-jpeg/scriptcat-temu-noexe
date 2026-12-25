@@ -17,7 +17,7 @@ const {
 } = require('../temu-auto-activity-enroll.user.js');
 
 test('版本与规则解析（2段/3段/全角竖线/注释）及往返序列化', () => {
-  assert.equal(SCRIPT_VERSION, '1.0.0');
+  assert.equal(SCRIPT_VERSION, '1.0.1');
   const { rules, errors } = parseRulesText([
     '# 抱枕底价',
     '16in/40cm|16',

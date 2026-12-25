@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TEMU营销活动自动报名（SKU底价+实时进度）
 // @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
-// @version      1.0.0
+// @version      1.0.1
 // @description  TEMU 卖家中心营销活动自动报名（全托管接口版）：按 SKU 规格配置底价防亏钱、默认跳过清仓活动（可选）、支持仅扫描预览/手动执行/定时巡航、可视化实时进度与明细面板，全程同源 XHR 兼容佳同插件
 // @author       Frank-jpeg
 // @match        https://agentseller.temu.com/activity/marketing-activity*
@@ -18,7 +18,7 @@
 (function () {
   'use strict';
 
-  const SCRIPT_VERSION = '1.0.0';
+  const SCRIPT_VERSION = '1.0.1';
   const STORAGE_PREFIX = 'temu_auto_activity_enroll_v1:';
   const GLOBAL_STORAGE_KEY = 'temu_auto_activity_enroll_v1:global';
 
@@ -1423,50 +1423,154 @@
     scheduleRender();
   }
 
-  async function extractStoreSkusToRules() {
-    if (state.phase === 'preview' || state.phase === 'enrolling') {
-      pushLog('warn', '任务运行中，无法提取 SKU');
-      return;
+  let isExtractingSkus = false;
+  let lastRuleNotice = { tone: "", text: "" };
+
+  function pickProbeActivities(queue, maxAttempts = 12) {
+    const priority = [5, 13, 1, 51, 52, 53, 101, 32, 31, 27, 127];
+    const byType = new Map();
+    for (const act of queue || []) {
+      const t = Number(act.activityType);
+      if (!byType.has(t)) byType.set(t, []);
+      byType.get(t).push(act);
     }
-    pushLog('info', '正在只读提取店铺可报商品的 SKU 规格（不提交任何报名）...');
+    const picked = [];
+    const seen = new Set();
+    for (const t of priority) {
+      const arr = byType.get(t) || [];
+      for (const act of arr.slice(0, 2)) {
+        if (picked.length >= maxAttempts) break;
+        if (!seen.has(act.key)) {
+          seen.add(act.key);
+          picked.push(act);
+        }
+      }
+    }
+    for (const act of queue || []) {
+      if (picked.length >= maxAttempts) break;
+      if (!seen.has(act.key)) {
+        seen.add(act.key);
+        picked.push(act);
+      }
+    }
+    return picked;
+  }
+
+  async function extractStoreSkusToRules(onProgress) {
+    if (isExtractingSkus) return { ok: false, tone: "warn", message: "正在提取中，请稍候..." };
+    if (state.phase === "preview" || state.phase === "enrolling" || state.phase === "waiting") {
+      const msg = "任务运行中，请先停止后再提取 SKU";
+      pushLog("warn", msg);
+      return { ok: false, tone: "warn", message: msg };
+    }
+    isExtractingSkus = true;
+    const notify = (text) => {
+      if (typeof onProgress === "function") onProgress(text);
+    };
+    pushLog("info", "开始只读提取店铺可报商品的 SKU 规格（不提交任何报名）...");
+    notify("正在获取活动列表...");
+
     try {
       const actRes = await postTemuXhr(API.ACTIVITY_LIST, {});
       const thRes = await postTemuXhr(API.THEMATIC_LIST, {}).catch(() => ({ data: {} }));
-      const queue = normalizeActivityQueue(actRes.data, thRes.data);
-      const collectedProducts = [];
-      let probed = 0;
+      if (!actRes || !actRes.data || !actRes.data.success) {
+        const errMsg = (actRes && actRes.data && actRes.data.errorMsg) || "获取活动列表失败（可能未登录或无权限）";
+        pushLog("error", "提取 SKU 失败：" + errMsg);
+        return { ok: false, tone: "error", message: "获取活动列表失败：" + errMsg };
+      }
 
-      for (const act of queue) {
-        if (probed >= 4 || collectedProducts.length >= 100) break;
+      const queue = normalizeActivityQueue(actRes.data, thRes.data);
+      if (!queue.length) {
+        const msg = "当前店铺未查询到可报名营销活动（暂无活动或非全托管活动页）";
+        pushLog("warn", msg);
+        return { ok: false, tone: "warn", message: msg };
+      }
+
+      const probeList = pickProbeActivities(queue, 12);
+      const collectedProducts = [];
+      let hitActivities = 0;
+      let lastErrMsg = "";
+
+      for (let i = 0; i < probeList.length; i += 1) {
+        if (hitActivities >= 3 || collectedProducts.length >= 100) break;
+        const act = probeList[i];
+        notify(`正在抽样第 ${i + 1}/${probeList.length} 个活动（已采 ${collectedProducts.length} 款）...`);
+
         const body = { activityType: act.activityType, rowCount: 50 };
         if (act.activityThematicId) body.activityThematicId = act.activityThematicId;
-        try {
-          const { data } = await postTemuXhr(API.SCROLL_MATCH, body);
-          const list = (data && data.result && data.result.matchList) || [];
+
+        let data = null;
+        for (let retry = 0; retry < 2; retry += 1) {
+          try {
+            const resp = await postTemuXhr(API.SCROLL_MATCH, body);
+            data = resp && resp.data;
+            if (isRateLimitError(data, resp && resp.status)) {
+              lastErrMsg = (data && data.errorMsg) || "接口限流";
+              notify(`触发限流，3秒后重试（${i + 1}/${probeList.length}）...`);
+              await sleep(3000);
+              continue;
+            }
+            break;
+          } catch (e) {
+            lastErrMsg = e.message;
+            break;
+          }
+        }
+
+        if (data && data.success && data.result) {
+          const list = Array.isArray(data.result.matchList) ? data.result.matchList : [];
           if (list.length > 0) {
             collectedProducts.push(...list);
-            probed += 1;
+            hitActivities += 1;
+          }
+        } else if (data && data.errorMsg) {
+          lastErrMsg = data.errorMsg;
+        }
+        await sleep(900);
+      }
+
+      if (!collectedProducts.length) {
+        // 探测是否半托店铺给出精准提示
+        let semiHint = "";
+        try {
+          const sampleAct = probeList[0];
+          const semiBody = { activityType: sampleAct.activityType, rowCount: 10 };
+          if (sampleAct.activityThematicId) semiBody.activityThematicId = sampleAct.activityThematicId;
+          const semiResp = await postTemuXhr("/api/kiana/gamblers/marketing/enroll/semi/scroll/match", semiBody);
+          const semiList = (semiResp && semiResp.data && semiResp.data.result && semiResp.data.result.matchList) || [];
+          if (semiList.length > 0) {
+            semiHint = "（检测到这是半托管店铺：当前脚本仅支持全托管活动接口，如需半托版请告知升级）";
           }
         } catch (_) { /* ignore */ }
-        await sleep(800);
+
+        const msg = `抽样了 ${probeList.length} 个活动未查到可报商品${lastErrMsg ? "，接口提示：" + lastErrMsg : ""}${semiHint}`;
+        pushLog("warn", msg);
+        return { ok: false, tone: "warn", message: msg };
       }
 
       const newSpecs = collectNewSkuSpecsFromProducts(collectedProducts, cfg.rules);
       if (!newSpecs.length) {
-        pushLog('info', `抽样扫描 ${collectedProducts.length} 款商品，未发现新规格（现有规则已覆盖或暂无可报商品）`);
-        return;
+        const msg = `已抽样 ${collectedProducts.length} 款商品，所有规格均已在下方规则表中（无新增规格）`;
+        pushLog("info", msg);
+        return { ok: true, tone: "info", message: msg };
       }
+
       const nextRules = cfg.rules.slice();
       for (const item of newSpecs) {
-        // 给出保守参考底价（日常价9折向上取整或默认20），提醒用户核对修改
         const suggestFloor = item.sampleDailyYuan ? Math.ceil(item.sampleDailyYuan) : 20;
-        nextRules.push({ scope: '', sku: item.spec, floorPrice: suggestFloor });
+        nextRules.push({ scope: "", sku: item.spec, floorPrice: suggestFloor });
       }
       saveConfig({ ...cfg, rules: nextRules });
-      pushLog('success', `已新增 ${newSpecs.length} 个店铺规格（默认按日常价取整预填，请务必核对并修改为你的真实底价后再报名！）`);
-      scheduleRender();
+      const msg = `提取成功！从 ${collectedProducts.length} 款商品中新增 ${newSpecs.length} 个规格（底价已按日常价向上取整预填，请核对后修改！）`;
+      pushLog("success", msg);
+      return { ok: true, tone: "success", message: msg };
     } catch (err) {
-      pushLog('error', `提取店铺 SKU 失败：${err.message}`);
+      const msg = "提取店铺 SKU 失败：" + err.message;
+      pushLog("error", msg);
+      return { ok: false, tone: "error", message: msg };
+    } finally {
+      isExtractingSkus = false;
+      scheduleRender();
     }
   }
 
@@ -1838,30 +1942,52 @@
       });
     });
 
+    function readRulesFromDom(box) {
+      const list = [];
+      box.querySelectorAll("#aae-rule-rows .aae-rule-row").forEach((row) => {
+        const scope = row.querySelector(".aae-r-scope").value;
+        const sku = row.querySelector(".aae-r-sku").value;
+        const floorPrice = row.querySelector(".aae-r-floor").value;
+        if (sku.trim() || floorPrice !== "") {
+          list.push({ scope: scope.trim(), sku: sku.trim(), floorPrice: Number(floorPrice) || 0 });
+        }
+      });
+      return list;
+    }
+
     function renderRulesEditor() {
-      const box = panel.querySelector('#aae-view-rules');
+      const box = panel.querySelector("#aae-view-rules");
       const rowsHtml = cfg.rules.map((r, i) => `
         <div class="aae-rule-row" data-idx="${i}">
-          <input class="aae-input aae-r-scope" placeholder="留空=全店，或填SPU/关键词" value="${escapeHtml(r.scope || '')}" />
+          <input class="aae-input aae-r-scope" placeholder="留空=全店，或填SPU/关键词" value="${escapeHtml(r.scope || "")}" />
           <input class="aae-input aae-r-sku" placeholder="如 16in/40cm" value="${escapeHtml(r.sku)}" />
           <input class="aae-input aae-r-floor" type="number" step="0.01" min="0.01" placeholder="底价¥" value="${escapeHtml(r.floorPrice)}" />
           <button class="aae-btn aae-btn-sm aae-r-del" type="button" style="color:#f87171;">删</button>
         </div>
-      `).join('');
+      `).join("");
+
+      const noticeColor = lastRuleNotice.tone === "success" ? "#86efac"
+        : lastRuleNotice.tone === "error" ? "#fca5a5"
+          : lastRuleNotice.tone === "warn" ? "#fde047" : "#93c5fd";
+      const noticeHtml = lastRuleNotice.text
+        ? `<div id="aae-rule-notice" style="margin-bottom:8px;padding:6px 9px;border-radius:6px;background:#0b1220;border:1px solid #334155;color:${noticeColor};font-size:11px;">${escapeHtml(lastRuleNotice.text)}</div>`
+        : `<div id="aae-rule-notice" style="display:none;margin-bottom:8px;padding:6px 9px;border-radius:6px;background:#0b1220;border:1px solid #334155;color:#93c5fd;font-size:11px;"></div>`;
 
       box.innerHTML = `
         <div class="aae-card">
           <div class="aae-card-title">按 SKU 规格设置底价（严格防亏钱：商品内所有 SKU 都命中规则且达标才报）</div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
             <button class="aae-btn aae-btn-sm" id="aae-rule-add" type="button">+ 添加一行</button>
-            <button class="aae-btn aae-btn-sm aae-btn-blue" id="aae-rule-extract" type="button">一键提取店铺SKU</button>
+            <button class="aae-btn aae-btn-sm aae-btn-blue" id="aae-rule-extract" type="button" ${isExtractingSkus ? "disabled" : ""}>${isExtractingSkus ? "提取中..." : "一键提取店铺SKU"}</button>
             <button class="aae-btn aae-btn-sm aae-btn-primary" id="aae-rule-save" type="button">保存规则</button>
-            <span style="color:#94a3b8;font-size:11px;align-self:center;">当前判断：活动价 ${cfg.compareMode === 'gt' ? '>' : '>='} 底价</span>
+            <button class="aae-btn aae-btn-sm" id="aae-rule-clear" type="button" style="color:#fca5a5;">清空规则</button>
+            <span style="color:#94a3b8;font-size:11px;align-self:center;margin-left:auto;">判断：活动价 ${cfg.compareMode === "gt" ? ">" : ">="} 底价</span>
           </div>
+          ${noticeHtml}
           <div class="aae-rule-row" style="color:#94a3b8;font-size:11px;margin-bottom:4px;">
             <span>商品限定（可选）</span><span>SKU 规格（精确/子串匹配）</span><span>底价 (¥)</span><span>操作</span>
           </div>
-          <div id="aae-rule-rows">${rowsHtml || '<div style="color:#94a3b8;padding:8px 0;">暂无规则，请点「+ 添加一行」或「一键提取店铺SKU」</div>'}</div>
+          <div id="aae-rule-rows">${rowsHtml || "<div style=\"color:#94a3b8;padding:8px 0;\">暂无规则，请点「+ 添加一行」或「一键提取店铺SKU」</div>"}</div>
         </div>
         <details class="aae-card">
           <summary style="cursor:pointer;font-weight:600;color:#cbd5e1;">批量文本编辑（兼容单店巡查格式：规格|底价 或 商品限定|规格|底价）</summary>
@@ -1873,49 +1999,79 @@
         </details>
       `;
 
-      box.querySelector('#aae-rule-add').addEventListener('click', () => {
-        cfg.rules.push({ scope: '', sku: '', floorPrice: 16 });
+      const setNotice = (tone, text) => {
+        lastRuleNotice = { tone, text };
+        const el = box.querySelector("#aae-rule-notice");
+        if (!el) return;
+        el.style.display = text ? "" : "none";
+        el.style.color = tone === "success" ? "#86efac" : tone === "error" ? "#fca5a5" : tone === "warn" ? "#fde047" : "#93c5fd";
+        el.textContent = text;
+      };
+
+      box.querySelector("#aae-rule-add").addEventListener("click", () => {
+        const draft = readRulesFromDom(box);
+        draft.push({ scope: "", sku: "", floorPrice: 16 });
+        cfg.rules = draft;
         renderRulesEditor();
       });
-      box.querySelector('#aae-rule-extract').addEventListener('click', async () => {
-        await extractStoreSkusToRules();
+
+      const extractBtn = box.querySelector("#aae-rule-extract");
+      extractBtn.addEventListener("click", async () => {
+        // 先保留当前表格中有效的规则
+        const validDraft = readRulesFromDom(box).map(sanitizeRule).filter(Boolean);
+        if (validDraft.length) saveConfig({ ...cfg, rules: validDraft });
+        extractBtn.disabled = true;
+        extractBtn.textContent = "提取中...";
+        setNotice("info", "正在连接活动接口抽样店铺 SKU，请稍候（约 3~12 秒）...");
+        const res = await extractStoreSkusToRules((progressText) => {
+          extractBtn.textContent = "提取中...";
+          setNotice("info", progressText);
+        });
+        lastRuleNotice = { tone: res.tone || "info", text: res.message || "" };
         renderRulesEditor();
       });
-      box.querySelectorAll('.aae-r-del').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const idx = Number(btn.closest('.aae-rule-row').dataset.idx);
+
+      box.querySelector("#aae-rule-clear").addEventListener("click", () => {
+        if (!cfg.rules.length) return;
+        if (!window.confirm(`确认清空当前店铺（${MALL_ID}）全部 ${cfg.rules.length} 条 SKU 底价规则？`)) return;
+        saveConfig({ ...cfg, rules: [] });
+        lastRuleNotice = { tone: "warn", text: "已清空本店铺规则，现在可点「一键提取店铺SKU」或手动添加" };
+        pushLog("warn", "已清空全部 SKU 底价规则");
+        renderRulesEditor();
+      });
+
+      box.querySelectorAll(".aae-r-del").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const idx = Number(btn.closest(".aae-rule-row").dataset.idx);
           cfg.rules.splice(idx, 1);
           saveConfig(cfg);
+          lastRuleNotice = { tone: "info", text: `已删除 1 条规则，当前剩余 ${cfg.rules.length} 条` };
           renderRulesEditor();
-          pushLog('info', `已删除 1 条规则，当前剩余 ${cfg.rules.length} 条`);
+          pushLog("info", `已删除 1 条规则，当前剩余 ${cfg.rules.length} 条`);
         });
       });
-      box.querySelector('#aae-rule-save').addEventListener('click', () => {
-        const nextRules = [];
-        box.querySelectorAll('#aae-rule-rows .aae-rule-row').forEach((row) => {
-          const parsed = sanitizeRule({
-            scope: row.querySelector('.aae-r-scope').value,
-            sku: row.querySelector('.aae-r-sku').value,
-            floorPrice: row.querySelector('.aae-r-floor').value,
-          });
-          if (parsed) nextRules.push(parsed);
-        });
+
+      box.querySelector("#aae-rule-save").addEventListener("click", () => {
+        const nextRules = readRulesFromDom(box).map(sanitizeRule).filter(Boolean);
         saveConfig({ ...cfg, rules: nextRules });
+        lastRuleNotice = { tone: "success", text: `已保存 ${cfg.rules.length} 条 SKU 底价规则（仅对当前店铺 ${MALL_ID} 生效）` };
         renderRulesEditor();
-        pushLog('success', `已保存 ${cfg.rules.length} 条 SKU 底价规则`);
+        pushLog("success", `已保存 ${cfg.rules.length} 条 SKU 底价规则`);
       });
-      box.querySelector('#aae-rule-bulk-apply').addEventListener('click', () => {
-        const txt = box.querySelector('#aae-rule-bulk').value;
+
+      box.querySelector("#aae-rule-bulk-apply").addEventListener("click", () => {
+        const txt = box.querySelector("#aae-rule-bulk").value;
         const { rules, errors } = parseRulesText(txt);
-        const msgEl = box.querySelector('#aae-rule-bulk-msg');
+        const msgEl = box.querySelector("#aae-rule-bulk-msg");
         if (errors.length) {
-          msgEl.style.color = '#f87171';
+          msgEl.style.color = "#f87171";
           msgEl.textContent = errors[0];
           return;
         }
         saveConfig({ ...cfg, rules });
+        lastRuleNotice = { tone: "success", text: `批量导入成功，当前共 ${cfg.rules.length} 条规则` };
         renderRulesEditor();
-        pushLog('success', `批量导入成功，当前共 ${cfg.rules.length} 条规则`);
+        pushLog("success", `批量导入成功，当前共 ${cfg.rules.length} 条规则`);
       });
     }
 
