@@ -42,11 +42,17 @@
 - `TEMU单店巡查脚本.user.js` 的价格申报规则保存在独立键 `PRICE_RULES_V2_KEY`，不得合并回 `CONFIG_KEY`，写 `CONFIG_KEY` 时须保留旧版 4 段兼容文本且 `loadConfig()` 不做读时写回，避免同浏览器未刷新的 `v1.9.28` 标签页定时覆写丢失规则。
 - 价格申报按 SKU 单元格纯规格（剥离 `SKU ID` / `货号`）匹配底价（`>= 底价` 调整、`< 底价` 不调整），未命中保持未勾选留人工，确认弹窗按 `单号` / `SKU ID` 优先匹配；规则与边界见 [价格申报 SKU 底价规则](docs/single-store-price-rule.md)，回归测试为 `tests/price-rule.test.cjs`。
 
+## 营销活动自动报名脚本边界
+
+- `temu-auto-activity-enroll.user.js` 按整 SPU 提交，不能改成同 SPU 只报部分 SKU：整 SPU 内任意 1 个 SKU 低于底价或未配规则即整单跳过并写明规格与价格（官方 `followRowKey: "goodsInfo"` 整 SPU 报名）；服饰类按 SKC 取该 SKC 下最高底价校验。
+- 价格型活动按 `suggestActivityPrice`（分转元），折扣型 `51/52/53` 按 `Math.floor(dailyPrice * suggestActivityDiscount / 100)` 校验并提交 `activityDiscount`，阶梯折上折按最低档价校验，`5/32` 须带 `sessionIds`；清仓 `27/127` 或名称含“清仓”默认双重拦截，仅显式 `allowClearance` 放行。
+- 同源请求用 `postTemuXhr`（`XMLHttpRequest`），不得改回裸 `fetch`；配置键 `temu_auto_activity_enroll_v1:<mallId>` 按店铺隔离。规则、接口与验证见 [营销活动自动报名](docs/auto-activity-enroll.md)，回归测试 `tests/activity-enroll.test.cjs`。
+
 ## 检查命令
 
 ```bash
 # Windows PowerShell：Get-ChildItem -Recurse -Filter '*.user.js' | ForEach-Object { node --check $_.FullName }
 find . -name '*.user.js' -print0 | xargs -0 -n1 node --check
 rg -n 'jianpanlan0-svg/scriptcat-temu-noexe|@version|@updateURL|@downloadURL|NOEXE_UI_VERSION|SCRIPT_VERSION' .
-node --test tests/price-rule.test.cjs tests/lifecycle-xhr.test.cjs tests/batch-reject.test.cjs tests/auto-reject.test.cjs tests/category-area.test.cjs tests/category-names.test.cjs tests/qualification.test.cjs
+node --test tests/price-rule.test.cjs tests/lifecycle-xhr.test.cjs tests/batch-reject.test.cjs tests/auto-reject.test.cjs tests/category-area.test.cjs tests/category-names.test.cjs tests/qualification.test.cjs tests/activity-enroll.test.cjs
 ```

@@ -29,6 +29,7 @@
 | `temulife6-自动实拍图.user.js` | `2026.1219.1` | `deb35be` | `1280f01` | `postAutoRealPhotoTemu` 改 XHR；报错附带 `e.message` |
 | `批量报名流量增长.user.js` | `3.7.0` | `2e43f46` | `c7f58e8`（`versions/批量报名流量增长.3.6.0.user.js`） | `api()` 改为 `xhrPost` |
 | `商品上架全托版自改版.user.js` | `1.7.22` | `v1.7.15` 起 | 见 [构建交接](listing-maintenance.md) | 查重 `skc/pageQuery` 走 XHR |
+| `temu-auto-activity-enroll.user.js` | `1.0.1` | `dba487a` | 初始版本即用 XHR | `postTemuXhr` 同源 XHR，详见 [营销活动自动报名](auto-activity-enroll.md) |
 
 ### 回滚操作模板（以单个生命周期脚本为例）
 

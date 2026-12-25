@@ -51,7 +51,7 @@ Windows 使用 HTTPS + `gh` 凭据，macOS 可使用已配置的 SSH。按当前
 ```powershell
 git -c 'credential.helper=!gh auth git-credential' push origin HEAD:main
 Get-ChildItem -Recurse -Filter '*.user.js' | ForEach-Object { node --check $_.FullName }
-node --test tests/lifecycle-xhr.test.cjs tests/batch-reject.test.cjs tests/auto-reject.test.cjs tests/category-area.test.cjs tests/category-names.test.cjs tests/qualification.test.cjs
+node --test tests/price-rule.test.cjs tests/lifecycle-xhr.test.cjs tests/batch-reject.test.cjs tests/auto-reject.test.cjs tests/category-area.test.cjs tests/category-names.test.cjs tests/qualification.test.cjs tests/activity-enroll.test.cjs
 ```
 
 发布新版时：
@@ -214,5 +214,13 @@ ScriptCat 靠比较 `@version` 大小决定是否更新。若把日期式改成�
 
 保存 Token 后，脚本启动时会每天最多自动合并同步一次；手动上传或合并同步成功后，当天不会再自动同步。
 
+## TEMU营销活动自动报名
 
+`temu-auto-activity-enroll.user.js`（当前 `v1.0.1`）运行在 `https://agentseller.temu.com/activity/marketing-activity*`，全程同源 `XMLHttpRequest` 兼容佳同插件。规则、接口、存储与验证见 [营销活动自动报名](docs/auto-activity-enroll.md)。
 
+- 按 **SKU 规格** 设底价（2 段 `规格|底价` 或 3 段 `商品限定|规格|底价`），活动价 `>= 底价` 才报；面板支持格子编辑与「一键提取店铺 SKU」（只读抽样并预填底价，需人工核对）。
+- **整 SPU 防亏钱**：官方按整 SPU 报名（`followRowKey: "goodsInfo"`），不支持同 SPU 只报部分 SKU；因此整 SPU 内任意 1 个 SKU 低于底价或未配规则即整单跳过，并记录具体规格与价格。
+- **清仓默认不报**：类型 `27`/`127` 或活动名含“清仓”双重拦截，仅在面板显式允许清仓后才报。
+- 价格型活动按 `suggestActivityPrice`（分转元）校验；折扣型 `51/52/53` 按 `Math.floor(dailyPrice * suggestActivityDiscount / 100)` 校验并提交 `activityDiscount`；含阶梯折上折按最低档价校验；`5/32` 需带 `sessionIds`。
+- 支持「仅扫描预览」、手动执行（二次确认）与定时巡航（默认每 6 小时，刷新 5 秒恢复）；实时进度面板显示当前活动、页码、达标/成功/失败/跳过计数与明细，支持导出 CSV；限流退避，连续 3 次写入失败熔断停止。
+- 配置按店铺隔离保存在 `temu_auto_activity_enroll_v1:<mallId>`；当前仅支持全托管活动接口，半托店铺提取 SKU 时会给出提示。
