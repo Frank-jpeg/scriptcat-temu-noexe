@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TEMU单店巡查脚本
 // @namespace    https://local.temu.single.inspector
-// @version      1.9.33
+// @version      1.9.34
 // @description  单店铺 TEMU 巡查：抽检结果、JIT 逾期、合规中心、违规信息、VMI 未收货、价格申报、退货包裹、资金余额
 // @match        https://agentseller.temu.com/*
 // @match        https://seller.kuajingmaihuo.com/*
@@ -17,7 +17,7 @@
 (function () {
   'use strict';
 
-  const SCRIPT_VERSION = '1.9.33';
+  const SCRIPT_VERSION = '1.9.34';
   const APP_ID = '__temu_single_store_script_v8';
   const PANEL_ID = `${APP_ID}_panel`;
   const RESULT_DIALOG_ID = `${APP_ID}_result_dialog`;
@@ -2086,6 +2086,13 @@
     return candidates[0] || null;
   }
 
+  function isLoginMethodActive(loginMethod, tab) {
+    const selector = loginMethod === 'email' ? '#userEmailId' : '#usernameId';
+    if (Array.from(document.querySelectorAll(selector)).some((element) => visible(element))) return true;
+    return tab?.getAttribute('aria-selected') === 'true'
+      || /tabItemChecked|tab[-_]selected/i.test(String(tab?.className || ''));
+  }
+
   function isLoginPageUrl(href = location.href) {
     const value = String(href || '');
     if (LOGIN_URL_PREFIXES.some((prefix) => value.startsWith(prefix))) {
@@ -2255,9 +2262,55 @@
       /^请输入(?:手机号码|手机号|邮箱地址|邮箱|账号|密码)[。！!]?$/.test(normalize(line)));
   }
 
-  async function clickLoginWithRetry(jobId) {
+  async function syncAutofilledLoginInputs(jobId) {
+    if (!isLoginPageUrl() || findAccessAuthorizationDialog()) return 0;
     const loginUrl = location.href;
     const button = findLoginButton();
+    if (!isLoginSubmitAvailable(button)) return 0;
+    // 限定到登录控件所在的容器，排除巡查面板、验证码和区号输入框。
+    let root = button.parentElement;
+    while (root && root !== document.body && !root.querySelector('input[type="password"]')) {
+      root = root.parentElement;
+    }
+    if (!root || root === document.body) return 0;
+    const candidates = Array.from(root.querySelectorAll('input'))
+      .filter((element) => visible(element) && !element.disabled && !element.readOnly
+        && (element.type === 'password' || ['usernameId', 'userEmailId'].includes(element.id)
+          || /手机号码|手机号|邮箱|账号/.test(element.placeholder || '')));
+    // 只在当前页面内暂存自动填充内容，不写入日志、配置或网络请求。
+    // 先保存全部字段，避免手机号事件引起重绘时清空尚未同步的密码。
+    const pending = candidates.map((element) => ({ element, value: element.value }));
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    let count = 0;
+    try {
+      for (const item of pending) {
+        await assertNotStopped(jobId);
+        if (location.href !== loginUrl || findAccessAuthorizationDialog()) break;
+        const element = item.element;
+        if (!item.value || !element.isConnected || !setter) continue;
+        element.focus({ preventScroll: true });
+        setter.call(element, item.value);
+        // React 的缓存可能已记录自动填充值，但表单 onChange 尚未触发。
+        // 清空缓存后发送输入事件，让页面从输入框重新取得已有内容。
+        element._valueTracker?.setValue('');
+        element.dispatchEvent(new Event('input', { bubbles: true }));
+        await checkedSleep(jobId, 100, 100);
+        if (location.href !== loginUrl || !element.isConnected || findAccessAuthorizationDialog()) break;
+        element.dispatchEvent(new Event('change', { bubbles: true }));
+        element.blur();
+        count += 1;
+      }
+    } finally {
+      pending.forEach((item) => { item.value = ''; });
+    }
+    return count;
+  }
+
+  async function clickLoginWithRetry(jobId) {
+    const loginUrl = location.href;
+    await syncAutofilledLoginInputs(jobId);
+    const button = findLoginButton();
+    if (location.href !== loginUrl || findAccessAuthorizationDialog()) return 0;
     if (!isLoginSubmitAvailable(button)) {
       await stopOnLoginFailure(jobId, '登录按钮不可用，巡查已暂停，请手动登录后重新开始');
     }
@@ -2271,8 +2324,10 @@
     await assertNotStopped(jobId);
 
     if (location.href === loginUrl && !findAccessAuthorizationDialog() && hasLoginMissingFieldError()) {
+      await syncAutofilledLoginInputs(jobId);
       const state = readLoginPageState();
-      if (state.agreementCheckbox?.checked && isLoginSubmitAvailable(state.loginButton)) {
+      if (location.href === loginUrl && !findAccessAuthorizationDialog()
+        && state.agreementCheckbox?.checked && isLoginSubmitAvailable(state.loginButton)) {
         state.loginButton.click();
         await appendJobLog('WARN', '页面仍提示未输入账号或密码，已第 2 次点击登录按钮');
         return 2;
@@ -2297,7 +2352,7 @@
     const loginMethod = config.loginMethod === 'email' ? 'email' : 'phone';
     const loginMethodLabel = loginMethod === 'email' ? '邮箱登录' : '手机号登录';
     const loginMethodTab = findLoginMethodTab(loginMethod);
-    if (loginMethodTab) {
+    if (loginMethodTab && !isLoginMethodActive(loginMethod, loginMethodTab)) {
       await updateJobMessage(`检测到登录页，正在切换到${loginMethodLabel}...`);
       await appendJobLog('WARN', `按本浏览器设置切换到${loginMethodLabel}`);
       loginMethodTab.click();

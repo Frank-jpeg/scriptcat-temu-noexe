@@ -5,7 +5,8 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '../TEMU单店巡查脚本.user.js'), 'utf8');
-const loginCode = source.slice(source.indexOf('  function isLoginSubmitAvailable('), source.indexOf('  async function tryLoginFromPage('));
+const loginCode = source.slice(source.indexOf('  function isLoginSubmitAvailable('), source.indexOf('  async function syncAutofilledLoginInputs('))
+  + source.slice(source.indexOf('  async function clickLoginWithRetry('), source.indexOf('  async function tryLoginFromPage('));
 
 function simulate(afterFirstClick = () => {}) {
   const location = { href: 'https://seller.kuajingmaihuo.com/settle/seller-login' };
@@ -29,6 +30,7 @@ function simulate(afterFirstClick = () => {}) {
     document: { body },
     findLoginButton: () => button,
     findAccessAuthorizationDialog: () => authorizationDialog,
+    syncAutofilledLoginInputs: () => {},
     readLoginPageState: () => ({ agreementCheckbox, loginButton: button }),
     isDisabled: (el) => !!el.disabled,
     normalize: (value) => value.trim(),
