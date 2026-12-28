@@ -1,12 +1,12 @@
 // ==UserScript==
-// @name         商品上架全托版自改版 v1.7.22
+// @name         商品上架全托版自改版 v1.7.23
 // @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
 // @description  上架商品（全托管）；断点续传、可续跑失败项；表格/图片/模板在浏览器内处理，不依赖杨总下载器
 // @author       TonyTonyYang（改造：去除下载器依赖 + 续传）
 // @match        https://agentseller.temu.com/goods/list*
 // @match        https://agentseller.temu.com/goods/edit*
 // @grant        none
-// @version      1.7.22
+// @version      1.7.23
 // @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // ==/UserScript==
@@ -384,7 +384,7 @@ function buildConfirmed(row, note) {
 }
 
     // 由 build.py 注入，与脚本头 @version 保持一致。
-    const SCRIPT_VERSION = '1.7.22';
+    const SCRIPT_VERSION = '1.7.23';
     // ===== 图片规则 / SKU 配置：统一给界面与执行前校验使用 =====
     function listingSkus(productModel) {
         const skcs = productModel && productModel.model && productModel.model.productSkcReqs;
@@ -493,6 +493,124 @@ function buildConfirmed(row, note) {
             inputLBTCount: l.length || 5, inputXQTCount: d.length || 5, inputSKCIndex: 1,
             inputSKUIndex: s.skus.map(v => Number(v.image)).join(','),
             inputSKUPrice: s.skus.map(v => String(v.price).trim()).join(',')
+        };
+    }
+
+    // 文件只保留在当前页。每项持有独立的 FileList，切换时不触发自动改图序的 change 事件。
+    function installListingQueue(r, host, el, settings, currentAction, actionName, rememberMode) {
+        const waiting = [];
+        let active = null, editor = null, paused = false, cooling = false;
+        const box = el('div','margin:8px 0;padding:10px 12px;border:1px solid #cedfea;border-radius:9px;background:#f5f9fc;');
+        box.className = 'wz-queue';
+        const flex = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;';
+        const top = el('div',flex), status = el('strong','flex:1;min-width:150px;');
+        const list = el('div','max-height:160px;overflow:auto;');
+        const note = el('div','font-size:12px;color:#8f4200;');
+        note.setAttribute('role','status');
+        const button = (text, click, primary=false) => {
+            const b=el('button','cursor:pointer;padding:5px 10px;border:1px solid #acc6da;border-radius:7px;font-size:13px;'+
+                (primary?'background:#1667a1;color:white;':'background:white;color:#24485e;'),text);
+            b.type='button'; b.onclick=click; return b;
+        };
+        const add=button('添加任务', openEditor, true);
+        const resume=button('继续队列',()=>{
+            if(active || !waiting.length || !check(waiting[0])) return;
+            if(!confirm('继续执行剩余 '+waiting.length+' 个任务？本批未完成的款请用原表另行续跑。')) return;
+            run(waiting.shift());
+        });
+        top.append(status,resume,add); box.append(top,list,note); host.insertBefore(box,host.children[1]);
+        const config = () => JSON.stringify({mallId,action:currentAction(),mode:r.selectMode.value,
+            managed:r.chkManaged.checked,model:r.productModel,rules:settings(),
+            multiple:readJSON(lsKey(mallId,'config:阶梯核价设置'),{})?.priceMultiple?.[mallId] || 1});
+        const task = (sheets,images,action,onlyRetry=false) => {
+            const folder=images[0]?.webkitRelativePath?.split('/')[0] || '';
+            return {sheets,images,action,onlyRetry,config:config(),key:batchKeyOf(sheets[0],folder),
+                name:(sheets[0]?.name || '未选表格')+' / '+folder};
+        };
+        const warn = text => {note.textContent=text;box.style.display='block';return false;};
+        function check(job) {
+            if(localStorage.getItem('agentseller-mall-info-id')!==mallId) return warn('店铺已切换，请回原店铺再操作。');
+            if(job.config!==config() || job.action!==currentAction()) return warn('设置已改变。请恢复入队时的模板、价格、图序及模式，或移除后重新添加。');
+            return true;
+        }
+        function draw() {
+            r.queueBusy=!!(active || waiting.length || editor);
+            box.style.display=r.queueBusy || note.textContent?'block':'none';
+            status.textContent=(active?(cooling?'限流冷却中':'正在'+(active.action==='submit'?'正式上架':'存草稿'))+' · '+active.name:
+                paused?'队列已暂停':'任务队列')+'　等待 '+waiting.length+' 个';
+            add.hidden=!!editor || !active;
+            resume.hidden=!!active || !waiting.length;
+            list.replaceChildren();
+            waiting.forEach((job,i)=>{
+                const row=el('div',flex+'margin-top:6px;padding-top:6px;border-top:1px solid #dbe5eb;');
+                row.append(el('span','flex:1;min-width:140px;', (i+1)+'. '+job.name+'　'+(job.action==='submit'?'正式上架':'只存草稿')));
+                if(i) row.append(button('上移',()=>{waiting.splice(i,1);waiting.splice(i-1,0,job);draw();}));
+                row.append(button('移除',()=>{waiting.splice(i,1);note.textContent='';draw();})); list.append(row);
+            });
+        }
+        function closeEditor() {editor.remove(); editor=null; note.textContent=''; draw();}
+        function openEditor() {
+            if(!active || editor) return;
+            const base=active;
+            editor=el('div',flex+'margin-top:8px;');
+            const picker=(label,input)=>{
+                const wrap=el('label','flex:1;min-width:180px;',label+'　');
+                const field=input.cloneNode(false); field.value=''; field.disabled=false; field.style.cssText='width:100%;';
+                field.setAttribute('aria-label',label); wrap.append(field);editor.append(wrap);return field;
+            };
+            const sheet=picker('下一批表格',r.inputExcelPath), folder=picker('下一批图片文件夹',r.inputImagePath);
+            const hint=el('div','width:100%;font-size:12px;color:#405b72;');
+            const describe=()=>{hint.textContent='沿用「'+r.selectedModel.selectedOptions[0].textContent+'」、价格、图序和'+
+                (base.action==='submit'?'正式上架':'只存草稿')+'。刷新或关闭页面会清空队列。 '+(folder.files[0]?.webkitRelativePath.split('/')[0] || '');};
+            folder.onchange=describe; describe();
+            editor.append(button('加入队列',()=>{
+                if(!sheet.files.length || !folder.files.length) return warn('请选择下一批表格和图片文件夹。');
+                if(!check(base)) return;
+                const next=task(sheet.files,folder.files,base.action);
+                if(next.key===base.key || next.key===active?.key || waiting.some(t=>t.key===next.key)) return warn('该表格和目录已在队列中，请勿重复添加。');
+                if(next.action==='submit' && !confirm('确认加入队列并自动正式上架？到时不会再次询问。\n店铺：'+mallName+'\n模板：'+r.selectedModel.selectedOptions[0].textContent+'\n'+next.name)) return;
+                waiting.push(next); closeEditor();
+                if(!active && !paused) run(waiting.shift());
+            },true),button('取消',closeEditor),hint);
+            box.append(editor); draw();
+        }
+        async function run(job) {
+            if(active) return;
+            paused=false;note.textContent='';
+            try {
+                while(job) {
+                    if(!check(job)) {waiting.unshift(job);paused=true;break;}
+                    active=job; draw();
+                    r.inputExcelPath.files=job.sheets; r.inputImagePath.files=job.images;
+                    r.excelLabel.textContent=' '+(job.sheets[0]?.name || '未选择表格');
+                    r.imageLabel.textContent=' 已选 '+job.images.length+' 个文件';
+                    r.imageFiles=Array.from(job.images);
+                    r._lastAction=job.action;
+                    const ok=await mainFun(r,actionName(job.action),{onlyRetry:job.onlyRetry,
+                        statement:job.action==='submit'?listingComplianceStatement:undefined,
+                        checkStore:()=>localStorage.getItem('agentseller-mall-info-id')===mallId,
+                        onCooldown:on=>{cooling=on;draw();}});
+                    if(!ok || r.stopRequested) {paused=true;break;}
+                    job=waiting.shift();
+                }
+            } catch(error) {paused=true;warn('队列已暂停，请检查本批文件：'+error.message);}
+            finally {
+                active=null;cooling=false;
+                if(paused && waiting.length && !note.textContent) warn('后续任务未启动。请先处理当前批次，再继续队列。');
+                draw();
+            }
+        }
+        draw();
+        return (action,onlyRetry)=>{
+            if(active || r.isUploading || r.validateListingSettings().length) return;
+            if(action==='submit') {
+                if(currentAction()!=='submit') rememberMode();
+                if(!confirm(onlyRetry?'确认正式上架本批失败项吗？':'确认正式上架本批商品吗？')) return;
+            }
+            const job=task(r.inputExcelPath.files,r.inputImagePath.files,action,onlyRetry);
+            if(waiting.some(t=>t.key===job.key)) return warn('该批次已在等待列表中，请使用继续队列或先移除。');
+            if(waiting.length && !confirm('本批完成后自动继续已确认的 '+waiting.length+' 个等待任务？')) return;
+            run(job);
         };
     }
 
@@ -1207,17 +1325,8 @@ function buildConfirmed(row, note) {
         const currentAction = () => (mSubmit.radio.checked ? 'submit' : 'save');
         const actionName = (a) => (a === 'submit' ? '上架' : '存草稿');
 
-        function startBatch(action, onlyRetry) {
-            if (rundata.validateListingSettings().length) return;
-            const options = {onlyRetry};
-            if (action === 'submit') {
-                if (!mSubmit.radio.checked) { mSubmit.radio.checked = true; rememberMode(); }
-                if (!confirm(onlyRetry ? '确认正式上架本批失败项吗？' : '确认正式上架本批商品吗？')) return;
-                options.statement = listingComplianceStatement;
-            }
-            rundata._lastAction = action;
-            mainFun(rundata, actionName(action), options);
-        }
+        const startBatch = installListingQueue(rundata, stat, el, currentSettings, currentAction, actionName,
+            () => { mSubmit.radio.checked = true; rememberMode(); });
         btnGo.addEventListener('click', () => startBatch(currentAction(), false));
         btnRetry.addEventListener('click', () => startBatch(rundata._lastAction || 'save', true));
         btnStop.addEventListener('click', () => { rundata.stopRequested = true; stage.textContent = "正在停止…（当前这张图传完就停）"; });
@@ -1273,7 +1382,11 @@ function buildConfirmed(row, note) {
             },
             setRunning(on) {
                 exportBtn.disabled=on;
-                if (on) { runRows=null; resultRows=[]; exportBtn.style.display='none'; runResult.textContent=''; runResult.style.display='none'; }
+                if (on) {
+                    ++sequenceReadToken; firstStats=true; logList.replaceChildren(); logWrap.style.display='none';
+                    for (const key of Object.keys(seenState)) delete seenState[key];
+                    this.setStats(summarize([]),[]); firstStats=true;
+                    runRows=null; resultRows=[]; exportBtn.style.display='none'; runResult.textContent=''; runResult.style.display='none'; }
                 btnGo.disabled = on;
                 btnGo.style.opacity = on ? '.5' : '1';
                 mSave.radio.disabled = on;
@@ -2100,7 +2213,7 @@ async function captureTemplate(productId, name) {
 
     //页面定时重载一次，防止页面卡顿
     setTimeout(function () {
-        location.reload();
+        if (!rundataArr.some(r => r.isUploading || r.queueBusy)) location.reload();
     }, REPEAT_TIME);
 
     let userInfoData = await postTemu("https://agentseller.temu.com/api/seller/auth/userInfo", { });
@@ -2541,12 +2654,12 @@ async function captureTemplate(productId, name) {
 
         try {
             if (!navigator.locks?.request) { fail('当前浏览器不支持店铺运行锁，请用 Chrome 打开'); return; }
-            await navigator.locks.request('temu-listing-run:' + mallId, {ifAvailable:true}, async lock => {
+            return await navigator.locks.request('temu-listing-run:' + mallId, {ifAvailable:true}, async lock => {
             if (!lock) { fail('本店另一个标签页正在运行，本次没有开始'); return; }
             // ---------- 价格倍数 ----------
             try {
                 const priceCfg = readJSON(lsKey(mallId, "config:阶梯核价设置"), {});
-                if (priceCfg.priceMultiple && priceCfg.priceMultiple[mallId]) PriceMultiple = priceCfg.priceMultiple[mallId];
+                PriceMultiple = priceCfg?.priceMultiple?.[mallId] || 1;
             } catch (e) { console.log(e); }
 
             const finalSubmitURL = action === "submit"
@@ -2727,7 +2840,8 @@ async function captureTemplate(productId, name) {
             reportRun();
             if (!todo.length) {
                 say('');
-                return await finish();
+                await finish();
+                return !history.uncertain && !rundata.stopRequested;
             }
 
             try { await restoreListingBarcodes(submitTemplate, rundata.productModel.sourceProductId, postTemu); }
@@ -2739,10 +2853,32 @@ async function captureTemplate(productId, name) {
                 try { const reply=await postTemu(...args); detectRate(reply?.errorCode); detectRate(reply?.errorMsg); return reply; }
                 catch(e){detectRate(e.message);throw e;}
             };
-            await runListingProducts(todo,()=>rundata.stopRequested || hitDailyLimit || hitRateLimit,async (item,index,submit,halted)=>{
+            let needsCheck=history.uncertain>0;
+            const stopped=()=>rundata.stopRequested || hitDailyLimit || hitRateLimit || needsCheck || (opts.checkStore && !opts.checkStore());
+            // 只有只读查重允许自动重试一次，两个工作位共用冷却时间，绝不重放写请求。
+            let cooldown=null;
+            async function checkedCode(code,halted) {
+                if(cooldown) await cooldown;
+                if(halted()) return;
+                try { return await queryListingCode(code); }
+                catch(error) {
+                    if(error.message!=='HTTP 429' || !opts.onCooldown || halted()) throw error;
+                    if(!cooldown) {
+                        opts.onCooldown(true); say('查货号限流，60 秒后自动重查一次，可点停止');
+                        cooldown=(async()=>{
+                            const until=Date.now()+60000;
+                            while(!stopped() && Date.now()<until) await new Promise(resolve=>setTimeout(resolve,500));
+                        })().finally(()=>{cooldown=null;opts.onCooldown(false);});
+                    }
+                    await cooldown;
+                    if(!halted()) return queryListingCode(code);
+                }
+            }
+            await runListingProducts(todo,stopped,async (item,index,submit,halted)=>{
                 let row=item;
                 record(item,'处理中','正在处理',null);
                 const terminal = async (r) => {
+                    if(r.state===ROW_STATE.uncertain) needsCheck=true;
                     await putRow(db,r);
                     record(r,({done:'成功',failed:'失败',uncertain:'待核对',skipped:'跳过'})[r.state] || '未完成',r.reason || '');
                 };
@@ -2787,7 +2923,8 @@ async function captureTemplate(productId, name) {
                     step('check');
                     let duplicateCode;
                     try {
-                        const reply = await queryListingCode(huohaoNew);
+                        const reply = await checkedCode(huohaoNew,halted);
+                        if(halted()) return;
                         detectRate(reply?.errorCode);
                         detectRate(reply?.errorMsg);
                         duplicateCode = listingCodeExists(reply);
@@ -2972,7 +3109,8 @@ async function captureTemplate(productId, name) {
 
             for (const r of todo) if (runRows.get(r.huohao)?.status==='未处理') record(r,'未处理','已停止，这款还没开始');
             const s = await refresh();
-            if (hitDailyLimit) {
+            if (opts.checkStore && !opts.checkStore()) { say('店铺已切换，已停止。请回原店铺核对进度');
+            } else if (hitDailyLimit) {
                 say("今天的发品额度用完了。明天用同一张表再开始就行");
             } else if(hitRateLimit) { say('平台提示操作太频繁，已暂停。稍后用同一张表再开始');
             } else if(rundata.stopRequested) { say('已停止。下次用同一张表，会接着处理没完成的款');
@@ -2986,6 +3124,8 @@ async function captureTemplate(productId, name) {
             if (ui.setFinished) ui.setFinished(s, rows);
             await finishAutoUploadTask(rundata.autoUploadTaskTableid, totalCount, s.done);
             await finish();
+            return !stopped() && !s.uncertain && !s.pending
+                && rows.every(r=>r.state!==ROW_STATE.failed || /缺图/.test(r.reason || ''));
             });
         } catch (e) {
             console.error(e);
