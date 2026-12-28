@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TEMU单店巡查脚本
 // @namespace    https://local.temu.single.inspector
-// @version      1.9.31
+// @version      1.9.32
 // @description  单店铺 TEMU 巡查：抽检结果、JIT 逾期、合规中心、违规信息、VMI 未收货、价格申报、退货包裹、资金余额
 // @match        https://agentseller.temu.com/*
 // @match        https://seller.kuajingmaihuo.com/*
@@ -17,7 +17,7 @@
 (function () {
   'use strict';
 
-  const SCRIPT_VERSION = '1.9.31';
+  const SCRIPT_VERSION = '1.9.32';
   const APP_ID = '__temu_single_store_script_v8';
   const PANEL_ID = `${APP_ID}_panel`;
   const RESULT_DIALOG_ID = `${APP_ID}_result_dialog`;
@@ -2189,6 +2189,43 @@
     throw stopError();
   }
 
+  function isLoginSubmitAvailable(button) {
+    return !!button && button.isConnected && !isDisabled(button)
+      && !button.matches(':disabled') && !button.closest('[aria-busy="true"]')
+      && !/loading/i.test(String(button.className || ''));
+  }
+
+  function hasLoginMissingFieldError() {
+    return (document.body.innerText || '').split('\n').some((line) =>
+      /^请输入(?:手机号码|手机号|邮箱地址|邮箱|账号|密码)[。！!]?$/.test(normalize(line)));
+  }
+
+  async function clickLoginWithRetry(jobId) {
+    const loginUrl = location.href;
+    const button = findLoginButton();
+    if (!isLoginSubmitAvailable(button)) {
+      await stopOnLoginFailure(jobId, '登录按钮不可用，巡查已暂停，请手动登录后重新开始');
+    }
+    await assertNotStopped(jobId);
+    if (location.href !== loginUrl || !isLoginSubmitAvailable(button)) {
+      return 0;
+    }
+    button.click();
+    await appendJobLog('WARN', '已第 1 次点击登录按钮');
+    await checkedSleep(jobId, 1200, 100);
+    await assertNotStopped(jobId);
+
+    if (location.href === loginUrl && hasLoginMissingFieldError()) {
+      const state = readLoginPageState();
+      if (state.agreementCheckbox?.checked && isLoginSubmitAvailable(state.loginButton)) {
+        state.loginButton.click();
+        await appendJobLog('WARN', '页面仍提示未输入账号或密码，已第 2 次点击登录按钮');
+        return 2;
+      }
+    }
+    return 1;
+  }
+
   async function tryLoginFromPage(jobId, loginState) {
     const job = await loadJob();
     if (!job || job.status !== 'running' || job.id !== jobId) {
@@ -2223,24 +2260,33 @@
     }
     await updateJobMessage(`已进入${loginMethodLabel}，等待 3 秒后自动登录...`);
     await checkedSleep(jobId, 3000, 100);
+    if (!isLoginPageUrl()) {
+      return false;
+    }
     loginState = readLoginPageState();
+    if (!loginState.agreementCheckbox || !loginState.loginButton) {
+      await stopOnLoginFailure(jobId, '登录控件已变化，巡查已暂停，请手动登录后重新开始');
+    }
 
     job.loginAttemptedAt = Date.now();
     job.loginAttemptedUrl = location.href;
     job.currentMessage = `检测到登录页，正在使用${loginMethodLabel}自动勾选协议并登录...`;
     await saveJob(job);
-    await appendJobLog('WARN', `检测到登录页，使用${loginMethodLabel}勾选协议并点击登录`);
+    await appendJobLog('WARN', `检测到登录页，准备使用${loginMethodLabel}登录`);
 
     if (!loginState.agreementCheckbox.checked) {
       loginState.agreementCheckbox.click();
-      await sleep(300);
+      await checkedSleep(jobId, 300, 100);
     }
-    const loginButton = findLoginButton() || loginState.loginButton;
-    if (loginButton && !loginButton.disabled && loginButton.getAttribute('aria-disabled') !== 'true') {
-      clickLikeUser(loginButton);
-    } else {
-      const reason = '协议已勾选，但登录按钮不可用，请手动登录后重新开始';
-      await stopOnLoginFailure(jobId, reason);
+    if (!isLoginPageUrl()) {
+      return false;
+    }
+    if (!findLoginAgreementCheckbox()?.checked) {
+      await stopOnLoginFailure(jobId, '登录协议未勾选成功，巡查已暂停，请手动登录后重新开始');
+    }
+    const clickCount = await clickLoginWithRetry(jobId);
+    if (!clickCount && !isLoginPageUrl()) {
+      return false;
     }
     const navigationDeadline = Date.now() + 10000;
     while (Date.now() < navigationDeadline) {
@@ -2249,7 +2295,9 @@
         return false;
       }
     }
-    const reason = `点击登录后 10 秒仍停留在登录页，巡查已暂停，请检查账号、密码或验证码后重新开始：${location.href}`;
+    const reason = clickCount
+      ? `自动点击登录 ${clickCount} 次后仍停留在登录页，巡查已暂停，请手动登录后重新开始`
+      : '登录按钮状态已变化，巡查已暂停，请手动登录后重新开始';
     await stopOnLoginFailure(jobId, reason);
   }
 
