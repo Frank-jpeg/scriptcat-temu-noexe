@@ -13,6 +13,7 @@ function simulate(afterFirstClick = () => {}) {
   const agreementCheckbox = { checked: true };
   const calls = [];
   let stopped = false;
+  let authorizationDialog = false;
   function makeButton(id) {
     return {
       isConnected: true,
@@ -27,6 +28,7 @@ function simulate(afterFirstClick = () => {}) {
     location,
     document: { body },
     findLoginButton: () => button,
+    findAccessAuthorizationDialog: () => authorizationDialog,
     readLoginPageState: () => ({ agreementCheckbox, loginButton: button }),
     isDisabled: (el) => !!el.disabled,
     normalize: (value) => value.trim(),
@@ -35,7 +37,7 @@ function simulate(afterFirstClick = () => {}) {
     assertNotStopped: () => { if (stopped) throw new Error('巡查已停止'); },
     checkedSleep: (_, ms) => {
       calls.push(ms);
-      afterFirstClick({ body, location, button, agreementCheckbox, replaceButton: () => { button = makeButton('第二次按钮'); }, stop: () => { stopped = true; } });
+      afterFirstClick({ body, location, button, agreementCheckbox, replaceButton: () => { button = makeButton('第二次按钮'); }, stop: () => { stopped = true; }, showAuthorization: () => { authorizationDialog = true; } });
     },
   });
   return { run: () => clickLoginWithRetry('test'), calls };
@@ -56,6 +58,7 @@ for (const [label, change] of [
   ['按钮提交中', ({ button }) => { button.className = 'BTN_loading'; }],
   ['按钮已禁用', ({ button }) => { button.disabled = true; }],
   ['协议未勾选', ({ agreementCheckbox }) => { agreementCheckbox.checked = false; }],
+  ['已出现授权弹窗', ({ showAuthorization }) => { showAuthorization(); }],
 ]) {
   test(label + '时只点击一次', async () => {
     const { run, calls } = simulate((state) => {

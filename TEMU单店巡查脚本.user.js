@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TEMU单店巡查脚本
 // @namespace    https://local.temu.single.inspector
-// @version      1.9.32
+// @version      1.9.33
 // @description  单店铺 TEMU 巡查：抽检结果、JIT 逾期、合规中心、违规信息、VMI 未收货、价格申报、退货包裹、资金余额
 // @match        https://agentseller.temu.com/*
 // @match        https://seller.kuajingmaihuo.com/*
@@ -17,7 +17,7 @@
 (function () {
   'use strict';
 
-  const SCRIPT_VERSION = '1.9.32';
+  const SCRIPT_VERSION = '1.9.33';
   const APP_ID = '__temu_single_store_script_v8';
   const PANEL_ID = `${APP_ID}_panel`;
   const RESULT_DIALOG_ID = `${APP_ID}_result_dialog`;
@@ -2100,21 +2100,76 @@
     }
   }
 
-  function findAccessAgreementCheckbox() {
-    const checkboxes = Array.from(document.querySelectorAll('input[type="checkbox"]'))
+  function findAccessAgreementCheckbox(root = document) {
+    const checkboxes = Array.from(root.querySelectorAll('input[type="checkbox"]'))
       .filter((element) => {
         const visualTarget = element.closest('label') || element.parentElement || element;
         return visible(visualTarget) && !element.matches('[data-check], [data-role]');
       });
-    return checkboxes.find((element) => {
+    const matching = checkboxes.filter((element) => {
       const context = normalize(`${loginControlContextText(element)} ${element.closest('label')?.innerText || ''}`);
       return context.includes('账号ID')
         && context.includes('店铺名称')
         && (context.includes('隐私政策') || context.includes('已阅读并同意'));
-    }) || checkboxes.find((element) => {
+    });
+    if (root !== document) {
+      return matching.length === 1 ? matching[0] : null;
+    }
+    return matching[0] || checkboxes.find((element) => {
       const context = normalize(`${loginControlContextText(element)} ${element.closest('label')?.innerText || ''}`);
       return context.includes('授权') && context.includes('隐私政策');
     }) || null;
+  }
+
+  function findAccessAuthorizationDialog() {
+    const buttons = Array.from(document.querySelectorAll('button, [role="button"], a'))
+      .filter((element) => visible(element) && normalize(element.innerText || '') === '确认授权并前往');
+    const dialogs = buttons.flatMap((authButton) => {
+      for (let root = authButton.parentElement; root && root !== document.body; root = root.parentElement) {
+        const text = normalize(root.innerText || '');
+        if (text.includes('即将前往') && text.includes('Seller Central')) {
+          return [{ root, authButton, checkbox: findAccessAgreementCheckbox(root) }];
+        }
+      }
+      return [];
+    });
+    if (dialogs.length > 1) {
+      return { root: null, authButton: null, checkbox: null };
+    }
+    return dialogs[0] || null;
+  }
+
+  async function handleAccessAuthorization(jobId, readState) {
+    const startUrl = location.href;
+    const deadline = Date.now() + 5000;
+    let checkboxClicked = false;
+    let dialogRoot;
+    await updateJobMessage('检测到商家中心授权页，正在勾选并确认授权...');
+    while (Date.now() < deadline) {
+      await assertNotStopped(jobId);
+      if (location.href !== startUrl) return false;
+      const state = readState();
+      if (!state || (dialogRoot && state.root !== dialogRoot)) return false;
+      if (state.checkbox) {
+        dialogRoot = state.root;
+        if (!state.checkbox.checked && !checkboxClicked && !state.checkbox.matches(':disabled') && !isDisabled(state.checkbox)) {
+          checkboxClicked = true;
+          state.checkbox.click();
+        } else if (state.checkbox.checked && isLoginSubmitAvailable(state.authButton) && visible(state.authButton)) {
+          state.authButton.click();
+          await appendJobLog('WARN', '已勾选协议并点击确认授权');
+          const navigationDeadline = Date.now() + 10000;
+          while (Date.now() < navigationDeadline) {
+            await checkedSleep(jobId, 250, 100);
+            if (location.href !== startUrl || !readState()) return false;
+          }
+          await stopOnLoginFailure(jobId, '已点击确认授权，但页面没有继续跳转，巡查已暂停，请手动确认授权后重新开始');
+          return false;
+        }
+      }
+      await checkedSleep(jobId, 250, 100);
+    }
+    await stopOnLoginFailure(jobId, '授权协议或确认按钮未就绪，巡查已暂停，请手动确认授权后重新开始');
   }
 
   function isSiteMainPageUrl(href = location.href) {
@@ -2215,7 +2270,7 @@
     await checkedSleep(jobId, 1200, 100);
     await assertNotStopped(jobId);
 
-    if (location.href === loginUrl && hasLoginMissingFieldError()) {
+    if (location.href === loginUrl && !findAccessAuthorizationDialog() && hasLoginMissingFieldError()) {
       const state = readLoginPageState();
       if (state.agreementCheckbox?.checked && isLoginSubmitAvailable(state.loginButton)) {
         state.loginButton.click();
@@ -2227,6 +2282,9 @@
   }
 
   async function tryLoginFromPage(jobId, loginState) {
+    if (findAccessAuthorizationDialog()) {
+      return await handleAccessAuthorization(jobId, findAccessAuthorizationDialog);
+    }
     const job = await loadJob();
     if (!job || job.status !== 'running' || job.id !== jobId) {
       throw stopError();
@@ -2263,6 +2321,9 @@
     if (!isLoginPageUrl()) {
       return false;
     }
+    if (findAccessAuthorizationDialog()) {
+      return await handleAccessAuthorization(jobId, findAccessAuthorizationDialog);
+    }
     loginState = readLoginPageState();
     if (!loginState.agreementCheckbox || !loginState.loginButton) {
       await stopOnLoginFailure(jobId, '登录控件已变化，巡查已暂停，请手动登录后重新开始');
@@ -2290,6 +2351,9 @@
     }
     const navigationDeadline = Date.now() + 10000;
     while (Date.now() < navigationDeadline) {
+      if (findAccessAuthorizationDialog()) {
+        return await handleAccessAuthorization(jobId, findAccessAuthorizationDialog);
+      }
       await checkedSleep(jobId, 250, 100);
       if (!isLoginPageUrl()) {
         return false;
@@ -2399,6 +2463,9 @@
   }
 
   async function ensureAccessReady(jobId) {
+    if (findAccessAuthorizationDialog()) {
+      return await handleAccessAuthorization(jobId, findAccessAuthorizationDialog);
+    }
     if (await bypassSiteMainPage(jobId)) {
       return false;
     }
@@ -2414,25 +2481,10 @@
       return await tryLoginFromPage(jobId, readLoginPageState());
     }
     if (state.authorizationPrompt || state.authButton) {
-      if (!state.authButton || !state.checkbox) {
-        await updateJobMessage('检测到商家中心授权页，正在等待授权控件加载...');
-        await checkedSleep(jobId, 500, 100);
-        return false;
-      }
-      await appendJobLog('WARN', '检测到商家中心授权页，自动勾选并确认授权');
-      if (!state.checkbox.checked) {
-        clickLikeUser(state.checkbox);
-        await checkedSleep(jobId, 300, 100);
-      }
-      const authButton = findAccessAuthorizationButton(state.body) || state.authButton;
-      if (authButton && !isDisabled(authButton)) {
-        clickLikeUser(authButton);
-        await checkedSleep(jobId, 2500);
-        return false;
-      }
-      await updateJobMessage('授权协议已勾选，正在等待授权确认按钮可用...');
-      await checkedSleep(jobId, 500, 100);
-      return false;
+      return await handleAccessAuthorization(jobId, () => {
+        const current = readAccessState();
+        return current.authorizationPrompt || current.authButton ? current : null;
+      });
     }
     if (isLoginPageUrl()) {
       return await tryLoginFromPage(jobId, readLoginPageState());

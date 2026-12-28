@@ -20,7 +20,7 @@ const {
 } = require('../TEMU单店巡查脚本.user.js');
 
 test('默认规则为 SKU 底价格式且可往返序列化', () => {
-  assert.equal(SCRIPT_VERSION, '1.9.32');
+  assert.equal(SCRIPT_VERSION, '1.9.33');
   assert.ok(DEFAULT_RULES.length >= 3);
   assert.ok(DEFAULT_RULES.every((rule) => rule.mode === 'sku_floor'));
   const text = rulesToText(DEFAULT_RULES);
