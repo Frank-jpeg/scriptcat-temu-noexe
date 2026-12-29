@@ -99,3 +99,55 @@ test('旧模板仅补缺失条码，按规格匹配乱序原商品；歧义、�
  await assert.rejects(ctx.restoreListingBarcodes(body(),'123',()=>({success:false,errorMsg:'登录过期'})),/登录过期/);
  assert.equal(old.productSkcReqs[0].productSkuReqs[1].productSkuWhExtAttrReq,undefined);
 });
+
+// 与编辑页的组合工艺字段结构一致，所有请求均使用离线数据。
+const craft = {technologyType:2,firstType:10004,twiceType:[20007,20008]};
+const customized = () => ({...queryFixture(),productId:123,productWhExtAttr:{personalizationSwitch:1},
+ productSaleExtAttr:{productCustomizationTechnology:{...craft,displayOnly:'discard'}}});
+test('定制开关放在顶层，销售属性仅转换提交允许的工艺字段，原图和规格照旧', async()=>{
+ const source=customized();const model=ctx.buildTemplateModel(source).model;
+ const body=await ctx.prepareListingTemplate({model},()=>assert.fail('新模板无需补查'));
+ assert.equal(body.personalizationSwitch,1);assert.deepEqual(plain(body.productSaleExtAttrReq),{customizedTechnologyReq:craft});
+ assert.equal(body.productSaleExtAttr?.productCustomizationTechnology,undefined);
+ assert.equal(body.productWhExtAttrReq.personalizationSwitch,undefined);
+ assert.equal(body.productSkcReqs[0].productSkuReqs.length,2);
+ source.productSaleExtAttr.productCustomizationTechnology.twiceType=[20008,20007];
+ assert.deepEqual(plain(ctx.customizationDifferences(body,source)),[]);
+ source.productSaleExtAttr.productCustomizationTechnology.twiceType=[20007];
+ assert.ok(ctx.listingDraftDifferences(body,source).includes('定制工艺'));
+ source.productWhExtAttr.personalizationSwitch=null;
+ assert.ok(ctx.listingDraftDifferences(body,source).includes('定制商品开关'));
+});
+test('旧版工艺回查原商品开关，保留价格和其他设置，回查失败或原商品已改变不得降级',async()=>{
+ const template={sourceProductId:'123',model:{...legacyFixture(),productSaleExtAttr:{productCustomizationTechnology:craft},productSaleExtAttrReq:{discreetShipping:false}}};
+ const before=structuredClone(template);
+ const body=await ctx.prepareListingTemplate(template,async(url,req)=>{assert.equal(req.productId,123);return {success:true,result:customized()}});
+ assert.deepEqual(plain(body.productSaleExtAttrReq),{discreetShipping:false,customizedTechnologyReq:craft});assert.equal(body.personalizationSwitch,1);
+ assert.deepEqual(template,before);
+ for(const q of [{...customized(),productId:456},{...customized(),productWhExtAttr:{personalizationSwitch:0}},{...customized(),productWhExtAttr:{}},{...customized(),productSaleExtAttr:null}]){
+   await assert.rejects(ctx.prepareListingTemplate(template,()=>({success:true,result:q})),/定制/);
+ }
+ await assert.rejects(ctx.prepareListingTemplate(template,()=>({success:false})),/无法核对/);
+});
+test('普通商品不会按名称推断定制，显式关闭不带旧工艺，单一工艺保留空子项',()=>{
+ for(const flag of [0,null,undefined]){
+   const q=queryFixture();q.productWhExtAttr={personalizationSwitch:flag};q.productName='定制抱枕';
+   const body=ctx.buildListingSubmitModel(ctx.buildTemplateModel(q).model);
+   assert.equal(body.personalizationSwitch,flag===0?0:undefined);assert.equal(body.productSaleExtAttrReq,undefined);
+ }
+ const q=customized();q.productWhExtAttr.personalizationSwitch=0;
+ assert.equal(ctx.buildListingSubmitModel(ctx.buildTemplateModel(q).model).productSaleExtAttrReq,undefined);
+ q.productWhExtAttr.personalizationSwitch=1;
+ for(const bad of [null,{}, {...craft,twiceType:[20007]},{...craft,twiceType:[20007,20007]}]){
+   q.productSaleExtAttr.productCustomizationTechnology=bad;assert.throws(()=>ctx.buildTemplateModel(q),/定制工艺/);
+ }
+ const single={technologyType:1,firstType:10001,twiceType:null};q.productSaleExtAttr.productCustomizationTechnology=single;
+ assert.deepEqual(plain(ctx.buildTemplateModel(q).model.productSaleExtAttrReq.customizedTechnologyReq),single);
+});
+test('定制商品正式回读须匹配新商品，开关、工艺、商品 ID 缺失均不放行',async()=>{
+ const body=ctx.buildListingSubmitModel(ctx.buildTemplateModel(customized()).model);
+ await ctx.verifyPublishedCustomization(body,'123',()=>({success:true,result:customized()}));
+ await assert.rejects(ctx.verifyPublishedCustomization(body,undefined,()=>assert.fail()),/商品 ID/);
+ await assert.rejects(ctx.verifyPublishedCustomization(body,124,()=>({success:true,result:customized()})),/读回/);
+ await assert.rejects(ctx.verifyPublishedCustomization(body,123,()=>({success:true,result:{productId:123}})),/定制商品开关、定制工艺/);
+});

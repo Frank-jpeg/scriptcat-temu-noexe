@@ -1,12 +1,12 @@
 // ==UserScript==
-// @name         商品上架全托版自改版 v1.7.23
+// @name         商品上架全托版自改版 v1.7.24
 // @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
 // @description  上架商品（全托管）；断点续传、可续跑失败项；表格/图片/模板在浏览器内处理，不依赖杨总下载器
 // @author       TonyTonyYang（改造：去除下载器依赖 + 续传）
 // @match        https://agentseller.temu.com/goods/list*
 // @match        https://agentseller.temu.com/goods/edit*
 // @grant        none
-// @version      1.7.23
+// @version      1.7.24
 // @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // ==/UserScript==
@@ -384,7 +384,7 @@ function buildConfirmed(row, note) {
 }
 
     // 由 build.py 注入，与脚本头 @version 保持一致。
-    const SCRIPT_VERSION = '1.7.23';
+    const SCRIPT_VERSION = '1.7.24';
     // ===== 图片规则 / SKU 配置：统一给界面与执行前校验使用 =====
     function listingSkus(productModel) {
         const skcs = productModel && productModel.model && productModel.model.productSkcReqs;
@@ -860,6 +860,18 @@ function buildConfirmed(row, note) {
             if (tplPanel.style.display !== 'none') renderTplPanel();
         });
         tplCount.textContent = ((productModelListData && productModelListData.productModelList) || []).length + ' 个模板';
+        const customHint = el('div','margin-top:6px;font-size:12px;color:#285777;');
+        customHint.className = 'wz-customization';
+        step1.appendChild(customHint);
+        function showCustomization(model) {
+            const legacy = model?.productSaleExtAttr?.productCustomizationTechnology;
+            const craft = model?.productSaleExtAttrReq?.customizedTechnologyReq || legacy;
+            const label = craft?.technologyType === 2 ? '组合工艺' : '单一工艺';
+            customHint.textContent = !model ? '' : model.personalizationSwitch === 1 ? '定制商品 · ' + label :
+                model.personalizationSwitch === undefined && legacy ? '旧模板 · ' + label + '，运行前自动核对原商品定制开关' : '非定制商品';
+        }
+        rundata.selectedModel.addEventListener('change', () => showCustomization(rundata.productModel?.model));
+        showCustomization(rundata.productModel?.model);
         step1.classList.add('wz-model');
         body.appendChild(step1);
 
@@ -1341,6 +1353,7 @@ function buildConfirmed(row, note) {
         const seenState = {};
 
         rundata.ui = {
+            setCustomization: showCustomization,
             setUploadHistory(records, error) { renderHistory(records, error); },
             setRunRows(rows) { runRows=rows; },
             setRunResult(t) { runResult.textContent=t; runResult.style.display=t?'block':'none'; },
@@ -1863,10 +1876,76 @@ function listingProductFields(source) {
     };
 }
 
+// 官方编辑页把仓储侧的定制开关放在提交体顶层，工艺放在销售属性请求中。
+function listingCraft(value) {
+    const validId = n => Number.isSafeInteger(n) && n > 0;
+    const {technologyType, firstType, twiceType} = value || {};
+    if (![1, 2].includes(technologyType) || !validId(firstType) ||
+        (twiceType != null && (!Array.isArray(twiceType) || !twiceType.every(validId))) ||
+        (technologyType === 2 && new Set(twiceType || []).size < 2)) {
+        throw new Error('定制工艺不完整，请核对原商品并重新存为模板');
+    }
+    const result = {technologyType, firstType};
+    if (twiceType !== undefined) result.twiceType = twiceType === null ? null : [...twiceType];
+    return result;
+}
+
+function listingCustomization(source) {
+    const flag = source.productWhExtAttr?.personalizationSwitch;
+    const craft = source.productSaleExtAttr?.productCustomizationTechnology;
+    if (flag === 0) return {personalizationSwitch: 0};
+    if (flag == null && craft == null) return {};
+    if (flag !== 1) throw new Error('定制开关与工艺不一致，请核对原商品');
+    return {personalizationSwitch: 1, productSaleExtAttrReq: {customizedTechnologyReq: listingCraft(craft)}};
+}
+
+function customizationDifferences(body, product) {
+    if (body.personalizationSwitch !== 1) return [];
+    const missing = [];
+    if (product?.productWhExtAttr?.personalizationSwitch !== 1) missing.push('定制商品开关');
+    const wanted = body.productSaleExtAttrReq.customizedTechnologyReq;
+    const got = product?.productSaleExtAttr?.productCustomizationTechnology;
+    const ids = v => JSON.stringify(Array.isArray(v) ? [...v].sort((a,b)=>a-b) : v);
+    if (!got || got.technologyType !== wanted.technologyType || got.firstType !== wanted.firstType ||
+        ids(got.twiceType) !== ids(wanted.twiceType)) missing.push('定制工艺');
+    return missing;
+}
+
+// v1.7.23 及以前保留了查询侧工艺，却未保存定制开关。只补提交副本，不能靠模板名推断。
+async function prepareListingTemplate(template, readProduct) {
+    const saved = template.model;
+    let model = saved;
+    const legacy = saved.productSaleExtAttr?.productCustomizationTechnology;
+    if (saved.personalizationSwitch === undefined && legacy != null) {
+        const id = Number(template.sourceProductId);
+        if (!Number.isSafeInteger(id) || id < 1) throw new Error('旧模板缺少原商品 ID，请重新存为模板');
+        const reply = await readProduct('https://agentseller.temu.com/visage-agent-seller/product/query', {productId:id, productEditTaskUid:''});
+        const source = reply?.result;
+        if (!reply?.success || String(source?.productId) !== String(id) || !source?.productWhExtAttr ||
+            !Object.hasOwn(source.productWhExtAttr, 'personalizationSwitch')) {
+            throw new Error('无法核对原商品定制信息，请检查原商品或重新存为模板');
+        }
+        const restored = listingCustomization(source);
+        const expected = {personalizationSwitch:1, productSaleExtAttrReq:{customizedTechnologyReq:listingCraft(legacy)}};
+        if (customizationDifferences(expected, source).length) throw new Error('原商品定制开关或工艺已变化，请核对后重新存为模板');
+        model = {...saved, ...restored};
+        if (restored.productSaleExtAttrReq) model.productSaleExtAttrReq = {...saved.productSaleExtAttrReq, ...restored.productSaleExtAttrReq};
+    }
+    return buildListingSubmitModel(model);
+}
+
+async function verifyPublishedCustomization(body, spu, readProduct) {
+    if (!Number.isSafeInteger(Number(spu)) || Number(spu) < 1) throw new Error('未返回可查询的商品 ID');
+    const reply = await readProduct('https://agentseller.temu.com/visage-agent-seller/product/query', {productId:Number(spu), productEditTaskUid:''});
+    if (!reply?.success || String(reply.result?.productId) !== String(spu)) throw new Error('未能读回新商品');
+    const missing = customizationDifferences(body, reply.result);
+    if (missing.length) throw new Error(missing.join('、') + '与模板不一致');
+}
+
 function buildTemplateModel(queryResult) {
     if (!queryResult || typeof queryResult !== 'object') throw new Error('编辑页数据为空');
     const model = stripIds(queryResult);
-    Object.assign(model, listingProductFields(queryResult));
+    Object.assign(model, listingProductFields(queryResult), listingCustomization(queryResult));
     for (const key of ['productPropertyList', 'productSpecPropertyVOS', 'productWhExtAttr']) delete model[key];
     const defaultImages = countTemplateImages(queryResult);
 
@@ -1929,6 +2008,16 @@ function buildTemplateModel(queryResult) {
 // 官方 4332.77c85a54.chunk.js 和上游动态 SKU 脚本均提交 productSkuSpecReqs。
 function buildListingSubmitModel(savedModel) {
     const model = JSON.parse(JSON.stringify(savedModel));
+    if (model.personalizationSwitch === 1) {
+        const craft = listingCraft(model.productSaleExtAttrReq?.customizedTechnologyReq);
+        model.productSaleExtAttrReq = {...model.productSaleExtAttrReq, customizedTechnologyReq: craft};
+    } else if (model.personalizationSwitch === 0) {
+        if (model.productSaleExtAttrReq) delete model.productSaleExtAttrReq.customizedTechnologyReq;
+    } else if (model.personalizationSwitch != null || model.productSaleExtAttrReq?.customizedTechnologyReq != null ||
+               model.productSaleExtAttr?.productCustomizationTechnology != null) {
+        throw new Error('缺少有效定制开关，请重新核对模板');
+    }
+    if (model.productSaleExtAttr) delete model.productSaleExtAttr.productCustomizationTechnology;
     // 官方编辑页把未绑定尺码表的两个字段都提交为数组；历史模板可能存的是 null。
     for (const key of ['sizeTemplateIds', 'showSizeTemplateIds']) {
         if (model[key] == null) model[key] = [];
@@ -2006,6 +2095,7 @@ function listingDraftDifferences(body, draft) {
     const check = (label, expected, actual) => {
         if (!listingValuesMatch(expected, actual)) missing.push(label);
     };
+    missing.push(...customizationDifferences(body, draft));
     const read = listingProductFields(draft);
     check('商品属性', body.productPropertyReqs, read.productPropertyReqs);
     check('规格属性', body.productSpecPropertyReqs, read.productSpecPropertyReqs);
@@ -2698,9 +2788,15 @@ async function captureTemplate(productId, name) {
             }
             // 在上传前验证模板。
             let submitTemplate;
-            try { submitTemplate = buildListingSubmitModel(rundata.productModel.model); }
+            try {
+                submitTemplate = await prepareListingTemplate(rundata.productModel, postTemu);
+                ui.setCustomization?.(submitTemplate);
+            }
             catch (e) { fail(e.message); return await finish(); }
 
+            if (rundata.stopRequested || (opts.checkStore && !opts.checkStore())) {
+                fail('任务已停止或店铺已切换，本批未提交'); return await finish();
+            }
             let inputSKUImageIndexValue = rundata.inputSKUIndex.value.replaceAll("，", ",");
             const skuImageIndexArr = inputSKUImageIndexValue.split(",");
             let inputSKUPriceValue = rundata.inputSKUPrice.value.replaceAll("，", ",");
@@ -2831,6 +2927,7 @@ async function captureTemplate(productId, name) {
             const reportRun = () => {
                 const parts = [];
                 if (savedNow) parts.push(action==='save'?'已存 '+savedNow+' 款草稿':savedNow+' 款已提交上架');
+                if (submitTemplate.personalizationSwitch === 1) parts.push('定制商品 · ' + (submitTemplate.productSaleExtAttrReq.customizedTechnologyReq.technologyType === 2 ? '组合工艺' : '单一工艺'));
                 if (duplicate) parts.push(duplicate+' 款重复，已跳过');
                 if (excluded) parts.push(excluded+' 款在排除名单里，已跳过');
                 if (otherSkipped) parts.push(otherSkipped+' 款上次已跳过');
@@ -3073,6 +3170,17 @@ async function captureTemplate(productId, name) {
                                 await terminal(row); await refresh(); return;
                             }
                         }
+                        if (action === 'submit' && body.personalizationSwitch === 1) {
+                            const spu = addData.result?.productId ?? addData.result?.spuId;
+                            try {
+                                await verifyPublishedCustomization(body, spu, platform);
+                            } catch (error) {
+                                row = {...row, state:ROW_STATE.uncertain, updatedAt:Date.now(),
+                                    reason:'平台已接收，定制核对未通过：' + error.message + '。请按货号查看商品编辑页，勿重复提交'};
+                                if (/^[1-9]\d*$/.test(String(spu))) row.spuId=String(spu);
+                                await terminal(row); await refresh(); return;
+                            }
+                        }
                         row = buildDone(row, action, action === "submit" ? "上架成功" : "草稿已保存");
                         if (action === 'submit') {
                             const spu=addData.result?.productId ?? addData.result?.spuId;
@@ -3115,7 +3223,7 @@ async function captureTemplate(productId, name) {
             } else if(hitRateLimit) { say('平台提示操作太频繁，已暂停。稍后用同一张表再开始');
             } else if(rundata.stopRequested) { say('已停止。下次用同一张表，会接着处理没完成的款');
             } else if (s.uncertain > 0) {
-                say("跑完了。有 " + s.uncertain + " 款没能确认结果，请按货号查看草稿箱或商品列表");
+                say('已暂停。有 ' + s.uncertain + ' 款待核对，请按货号查看草稿箱或商品列表，核对后再继续');
             } else if (s.failed > 0) {
                 say("跑完了，有 " + s.failed + " 款失败。点「只重跑失败项」就行，成功的不会重来");
             } else {
