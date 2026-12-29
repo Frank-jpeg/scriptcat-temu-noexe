@@ -6,8 +6,8 @@ TEMU ScriptCat 自改版脚本，去掉本地下载器依赖，并支持 GitHub 
 
 ## 安装地址
 
-- TEMU 批量设置定制区域 v1.2.2（独立安装） https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-custom-region.user.js
-  - 在[商品列表](https://agentseller.temu.com/goods/list)点「定制区域」，接近全屏横排显示 3 款。每款独立提交，该位置立即补下一款，其他两款的位置和框选保留，后台串行上传及绑定，最多排队 8 款。
+- TEMU 批量设置定制区域 v1.2.3（独立安装） https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-custom-region.user.js
+  - 在[商品列表](https://agentseller.temu.com/goods/list)点「定制区域」，接近全屏横排显示 3 款。每款独立提交，该位置立即补下一款，其他两款的位置和框选保留，后台同时处理 2 款，每款内部依次上传、创建模板、绑定和核对。后台最多容纳 8 款（含正在处理），面板分别显示进行中和等待数量。
   - 默认第 2 张轮播图，人工框选，支持放大。自动跨页扫描，每页 50 条，上限 200 页 / 10000 条，未覆盖数据明确提示。只处理全托单 SKC 定制款，旧绑定跳过，不修改库存。
   - 后台归零前请勿刷新或切店。异常可定位并复查，回执不明不自动重发。使用、接口、恢复与离线验证见[定制区域说明](docs/custom-region.md)。
 - 1 提交核价: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-life-1-price.user.js

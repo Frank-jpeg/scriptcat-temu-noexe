@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         TEMU 批量设置定制区域
 // @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
-// @version      1.2.2
-// @description  商品列表逐款框选图片定制区域，默认第 2 张轮播图，横排框选三款，提交后原位补下一款，跨页扫描，后台串行保存，不修改库存。
+// @version      1.2.3
+// @description  商品列表逐款框选图片定制区域，默认第 2 张轮播图，横排框选三款，提交后原位补下一款，跨页扫描，后台同时处理两款，不修改库存。
 // @match        https://agentseller.temu.com/goods/*
 // @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-custom-region.user.js
 // @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-custom-region.user.js
@@ -21,7 +21,7 @@
   const shop = () => localStorage.getItem('agentseller-mall-info-id');
   const onList = () => /^\/goods\/list\/?$/.test(location.pathname);
   const bindingPath = 'product/customization/template/';
-  const version = typeof GM_info === 'undefined' ? '1.2.2' : GM_info.script.version;
+  const version = typeof GM_info === 'undefined' ? '1.2.3' : GM_info.script.version;
   let mall, scanning=false, timer, completed=0;
   const queue = new Map(), ignored = new Set();
   const check = (ok, msg) => { if (!ok) throw new Error(msg); };
@@ -145,7 +145,7 @@
     guard();
     check(!pending(productId),'已有待核对记录');
     check(img && boxes.length && !overlaps(boxes),'请检查框选区域');
-    progress('正在核对定制状态、图片和尺码…');
+    progress(item,'正在核对定制状态、图片和尺码…');
     const rows=(await list(1,productId)).pageItems;
     check(rows.length===1 && +rows[0].productId===productId,'未查到唯一商品');
     check(validId(item.row.productSkcId) && +rows[0].productSkcId===+item.row.productSkcId && !rows[0].productSemiManaged,'仅支持相同 SKC 的全托商品');
@@ -154,22 +154,22 @@
     const fresh=await inspect(rows[0]);
     check(fresh.images[index]===images[index] && ids(fresh.skus)===ids(skus),'图片或尺码有变化，请刷新后重画');
     check(!fresh.skus.some(s=>attached(s).length),'已有尺码绑定，已停止保存');
-    guard(); progress('正在生成并上传区域图…');
+    guard(); progress(item,'正在生成并上传区域图…');
     const mask=await uploadMask(img,boxes);
     const regions=boxes.map(({x,y,width,height})=>({position:{x,y},dimension:{width,height},elements:[{require:true,type:1,maxSize:15728640}]}));
     const surfaces=[{baseImage:{imageUrl:images[index]},maskImage:{imageUrl:mask},regions}];
     guard(); check(!pending(productId),'已有待核对记录');
     const entry={skc:+item.row.productSkcId,ids:ids(skus),phase:'创建模板'};
-    progress('正在创建模板…'); record(productId,entry);
+    progress(item,'正在创建模板…'); record(productId,entry);
     const created=await api('customization/template/add',{productId,surfaces,templateType:3},entry.phase);
     check(validId(created?.templateId),'未返回有效模板 ID');
     entry.templateId=created.templateId; entry.phase='绑定前复查'; record(productId,entry);
     const latest=await bindings(productId);
     check(ids(latest)===entry.ids && !latest.some(s=>attached(s).length),'尺码或已有绑定发生变化，未覆盖');
-    guard(); progress('正在绑定所有尺码…'); entry.phase='绑定尺码'; record(productId,entry);
+    guard(); progress(item,'正在绑定所有尺码…'); entry.phase='绑定尺码'; record(productId,entry);
     const editSkuCustomizationTmplList=skus.map(s=>({productSkuId:s.productSkuId,templateIds:[entry.templateId]}));
     await api(bindingPath+'edit',{productId,editSkuCustomizationTmplList},entry.phase);
-    progress('正在回读绑定结果…');
+    progress(item,'正在回读绑定结果…');
     await verify(productId,entry);
     localStorage.removeItem(key(productId));
   }
@@ -199,7 +199,7 @@
       <nav><button id="all">扫描全部商品</button><button id="stop" hidden>停止扫描</button><button id="refresh">刷新最新 50 条</button><button id="next">下一组 3 款</button>
         <input id="spu" placeholder="输入 SPU ID" inputmode="numeric"><button id="find">查找</button><span id="range"></span>
       </nav>
-      <nav><span class="hint">每款独立画框，双人画两个。按 Enter 提交当前款，后台串行上传。默认第 2 张图，不修改库存。</span></nav>
+      <nav><span class="hint">每款独立画框，双人画两个。按 Enter 提交当前款，后台同时处理 2 款。默认第 2 张图，不修改库存。</span></nav>
       <div id="grid"></div>
       <footer><span id="status">正在准备商品…</span><span class="spacer"></span><span id="background"></span><details id="problems" hidden><summary id="issues"></summary><div id="log"></div></details></footer>
     </dialog>
@@ -207,22 +207,23 @@
   `;
   document.body.appendChild(host);
   const panel=$('panel'), zoom=$('zoom');
-  const cards=new Map(), jobs=new Map(), problems=new Map();
-  let working=false, activeId, stage='', latest='', stopped=false, zoomItem, readers=0;
+  const cards=new Map(), jobs=new Map(), problems=new Map(), activeJobs=new Set();
+  const maxActiveJobs=2, maxJobs=8;
+  let latest='', stopped=false, zoomItem, readers=0;
   const prepQueue=[];
   const editable=item=>item.stage==='ready' && !item.drag;
   function status(msg,bad=false) { $('status').textContent=msg; $('status').classList.toggle('bad',bad); }
   function controls() {
-    $('stats').textContent='待处理 '+(queue.size+Array.from(cards.values()).filter(i=>!['done','skipped'].includes(i.stage)).length)+'　后台 '+jobs.size+'　已核实 '+completed;
+    $('stats').textContent='待处理 '+(queue.size+Array.from(cards.values()).filter(i=>!['done','skipped'].includes(i.stage)).length)+'　后台 '+jobs.size+'　进行中 '+activeJobs.size+'　等待 '+(jobs.size-activeJobs.size)+'　已核实 '+completed;
     for(const id of ['all','refresh','find']) $(id).disabled=scanning || shop()!==mall;
     $('stop').hidden=!scanning; $('next').disabled=!queue.size || !!Array.from(cards.values()).find(i=>i.drag);
     for(const i of cards.values()) update(i);
   }
-  function progress(msg) {
-    stage=msg;
-    $('background').textContent=activeId?'SPU '+activeId+' · '+stage+'　后台完成前请勿刷新':latest;
+  function progress(item,msg) {
+    if(item&&msg){item.message=msg;item.source.message=msg;update(item.source);}
+    const stages=Array.from(activeJobs,id=>'SPU '+id+' · '+jobs.get(id).message);
+    $('background').textContent=stages.length?stages.join('　|　')+'　后台完成前请勿刷新':latest;
     $('launch').textContent='定制区域'+(jobs.size?' · 后台 '+jobs.size:'')+(problems.size?' · 异常 '+problems.size:'');
-    if(activeId) {const i=jobs.get(activeId); if(i?.source) {i.source.message=msg;update(i.source);}}
     controls();
   }
   function report() {
@@ -323,7 +324,7 @@
       node.querySelector('[data-action=undo]').disabled=!editable(item)||!item.undo.length;
       node.querySelector('[data-action=remove]').disabled=!editable(item)||item.selected<0;
       node.querySelector('[data-action=zoom]').disabled=!item.img || !!item.drag;
-      const saveBtn=node.querySelector('[data-action=save]');saveBtn.disabled=!editable(item)||!item.boxes.length||clash||jobs.size>=8||shop()!==mall;
+      const saveBtn=node.querySelector('[data-action=save]');saveBtn.disabled=!editable(item)||!item.boxes.length||clash||jobs.size>=maxJobs||shop()!==mall;
       saveBtn.textContent=item.stage==='queued'?'后台保存中':item.stage==='done'?'已核实':'提交';
       node.querySelector('[data-action=retry]').hidden=item.stage!=='error'||!!pending(item.productId);
       node.querySelector('[data-action=verify]').hidden=item.stage!=='check';
@@ -413,17 +414,21 @@
   function poll(){stopPolling();timer=setInterval(()=>{if(panel.open&&!document.hidden&&!scanning&&shop()===mall)void scan('latest');},30000);}
   $('all').onclick=()=>scan('all');$('refresh').onclick=()=>scan('latest');$('find').onclick=()=>scan('find');$('stop').onclick=()=>{stopped=true;status('当前页返回后停止扫描');};$('next').onclick=nextGroup;
   async function lockedTask(id,work) {if(!navigator.locks)return work();return navigator.locks.request(key(id),{ifAvailable:true},lock=>{check(lock,'其他标签页正在保存本款，请稍后核对');return work();});}
-  async function drain() {
-    if(working)return;working=true;
-    try {while(jobs.size){const [id,item]=jobs.entries().next().value;activeId=id;
-      try{await lockedTask(id,()=>submit(item));completed++;item.source.stage='done';item.source.message='全部尺码区域已核实';latest='SPU '+id+' · 已核实';}
-      catch(e){const entry=pending(id),hint=entry?entry.phase+'待核对，点复查绑定':'未提交模板，可重试读取';item.source.stage=entry?'check':'error';item.source.message=hint+' · '+e.message;problems.set(id,item.source.message);report();latest='SPU '+id+' · '+hint;}
-      finally{jobs.delete(id);activeId=null;update(item.source);progress('排队中');}
-    }}finally{working=false;activeId=null;}
+  function drain() {
+    for(const [id,item] of jobs){
+      if(activeJobs.size>=maxActiveJobs)break;
+      if(activeJobs.has(id))continue;
+      activeJobs.add(id);progress(item,'正在开始…');void runJob(id,item);
+    }
+  }
+  async function runJob(id,item) {
+    try{await lockedTask(id,()=>submit(item));completed++;item.source.stage='done';item.source.message='全部尺码区域已核实';latest='SPU '+id+' · 已核实';}
+    catch(e){const entry=pending(id),hint=entry?entry.phase+'待核对，点复查绑定':'未提交模板，可重试读取';item.source.stage=entry?'check':'error';item.source.message=hint+' · '+e.message;problems.set(id,item.source.message);report();latest='SPU '+id+' · '+hint;}
+    finally{activeJobs.delete(id);jobs.delete(id);update(item.source);progress();drain();}
   }
   function save(item) {
-    try{guard();check(editable(item)&&item.img&&item.boxes.length&&!overlaps(item.boxes),'请检查图片和框选区域');check(jobs.size<8,'后台已排队 8 款，请稍候');check(!jobs.has(item.productId)&&!pending(item.productId),'该款正在保存或待核对');
-      jobs.set(item.productId,{...item,boxes:item.boxes.map(b=>({...b})),source:item});item.stage='queued';item.message='已入队，可继续框选其他款';ignored.add(item.productId);problems.delete(item.productId);report();if(zoomItem===item){zoom.close();closeZoom();}discard(item);fill();progress(stage||'排队中');void drain();
+    try{guard();check(editable(item)&&item.img&&item.boxes.length&&!overlaps(item.boxes),'请检查图片和框选区域');check(jobs.size<maxJobs,'后台已有 '+maxJobs+' 款（含正在处理），请等一款完成再提交');check(!jobs.has(item.productId)&&!pending(item.productId),'该款正在保存或待核对');
+      jobs.set(item.productId,{...item,boxes:item.boxes.map(b=>({...b})),source:item,message:'等待处理'});item.stage='queued';item.message='已入队，可继续框选其他款';ignored.add(item.productId);problems.delete(item.productId);report();if(zoomItem===item){zoom.close();closeZoom();}discard(item);fill();drain();progress();
     }catch(e){item.message=e.message;update(item);}
   }
   async function recheck(item) {
