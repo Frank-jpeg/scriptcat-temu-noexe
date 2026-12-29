@@ -1,6 +1,6 @@
 # 佳同跨境插件 `fetch` 冲突与 XHR 改造 / 回滚记录
 
-XHR 改造基线核对于 2026-12-19，现役版本清单同步于 2026-12-28。
+XHR 改造基线核对于 2026-12-19，现役版本清单同步于 2026-12-29。
 
 ## 1. 冲突原因
 
@@ -45,7 +45,7 @@ node --test tests/lifecycle-xhr.test.cjs
 
 仅回退生命周期 1 的 XHR 而不丢 `2026.1219.1..6` 的 UI 改动时，应运行 `git show ddd9193 -- temu-life-1-price.user.js` 对照只还原请求函数，然后提高 `@version` 和 `NOEXE_UI_VERSION`。
 
-## 4. 尚未改造的潜在风险脚本（截至 2026-12-28）
+## 4. 尚未改造的潜在风险脚本（截至 2026-12-29）
 
 以下脚本同时使用了 `@grant GM_*` 和裸 `fetch(...)`；在装有佳同跨境插件的浏览器里若出现 `Illegal invocation` 或接口异常，按同一方案改用同源 `XMLHttpRequest` 即可：
 
