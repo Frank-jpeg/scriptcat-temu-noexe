@@ -1,6 +1,6 @@
 # 单店巡查脚本：价格申报 SKU 底价规则
 
-对应脚本：`TEMU单店巡查脚本.user.js`（当前 `v1.9.31`），页面入口：`https://agentseller.temu.com/main/adjust-price-manage/order-price`。
+对应脚本：`TEMU单店巡查脚本.user.js`（当前 `v1.9.34`），页面入口：`https://agentseller.temu.com/main/adjust-price-manage/order-price`。
 
 ## 匹配与动作规则
 

@@ -76,7 +76,7 @@ async function scenario(browser,mode) {
   const r=await canvas.boundingBox();await page.mouse.move(r.x+r.width*x,r.y+r.height*y);await page.mouse.down();await page.mouse.move(r.x+r.width*x2,r.y+r.height*y2,{steps:4});await page.mouse.up();
  }
  try {
-  await open();await page.waitForFunction(()=>document.querySelector('#temu-custom-region').shadowRoot.querySelectorAll('.card').length===2);
+  await open();await page.waitForFunction(()=>document.querySelector('#temu-custom-region').shadowRoot.querySelectorAll('.card').length===3);
   if(mode==='bound') {await card(1).locator('.note').filter({hasText:'已有区域绑定'}).waitFor();assert(await action(1,'save').isDisabled());}
   else if(mode==='pages'||mode==='limit') {
    await el('status').filter({hasText:mode==='pages'?'跨页扫描完成':'上限'}).waitFor({timeout:20000});
@@ -84,7 +84,7 @@ async function scenario(browser,mode) {
    assert.deepEqual(queried.slice(0,2),[1,2]);
    if(mode==='pages') {
     await ready(1);await draw(1);await el('refresh').click();await el('status').filter({hasText:'已刷新'}).waitFor();assert.match(await card(1).locator('.boxes').innerText(),/区域 1/);
-    await el('spu').fill('53');await el('find').click();await ready(53);assert.equal(await page.locator('.card').count(),2);
+    await el('spu').fill('53');await el('find').click();await ready(53);assert.equal(await page.locator('.card').count(),3);
    }
   } else if(mode==='stop') {
    await el('range').filter({hasText:'1 页'}).waitFor();await el('stop').click();release();await el('status').filter({hasText:'已停止扫描'}).waitFor();assert(queried.length<=2);await ready(1);await draw(1);
@@ -98,32 +98,35 @@ async function scenario(browser,mode) {
    if(mode==='missing'){await card(1).locator('.note').filter({hasText:'没有第 2 张图'}).waitFor();await card(1).locator('select').selectOption('0');}
    await ready(1);await ready(2);await draw(1);
    if(mode==='pipeline'||mode==='normal'||mode==='compact') {
-    await action(1,'save').click();
-    await draw(2,.5,.2,.7,.4);assert(await action(2,'save').isEnabled());
-    await action(2,'save').click();
-    if(mode==='pipeline') {await el('stats').filter({hasText:'后台 2'}).waitFor();assert.equal(created.length,0);release();}
+    await draw(2,.5,.2,.7,.4);const original=await card(2).boundingBox();await action(1,'save').click();await ready(4);const unchanged=await card(2).boundingBox();assert(Math.abs(original.x-unchanged.x)<2&&Math.abs(original.y-unchanged.y)<2);assert.match(await card(2).locator('.boxes').innerText(),/区域 1/);
+    assert(await action(2,'save').isEnabled());
+    const third=await card(3).boundingBox();await action(2,'save').click();await ready(5);
+    const stillThird=await card(3).boundingBox();assert(Math.abs(third.x-stillThird.x)<2&&Math.abs(third.y-stillThird.y)<2);
+    if(mode==='pipeline') {await el('stats').filter({hasText:'后台 2'}).waitFor();await ready(4);await draw(4);await ready(3);await draw(3);assert.equal(created.length,0);assert(await action(4,'save').isEnabled());assert(await action(3,'save').isEnabled());release();}
     await done(2);assert.deepEqual(edited.map(x=>x.productId),[1,2]);
     assert.deepEqual(created.map(x=>x.surfaces[0].baseImage.imageUrl),[cdn+'1-2.png',cdn+'2-2.png']);
     assert(Math.abs(created[0].surfaces[0].regions[0].position.x-120)<4);assert(Math.abs(created[1].surfaces[0].regions[0].position.x-600)<4);
     assert.deepEqual(edited[0].editSkuCustomizationTmplList,skuIds.map(productSkuId=>({productSkuId,templateIds:[101]})));
     if(mode==='normal'||mode==='compact') {
-     await el('next').click();await ready(3);await ready(4);
+     await ready(3);await ready(4);
      await draw(3,.8,.5,.6,.3);await action(3,'zoom').click();const big=el('zoom').locator('canvas');await draw(3,.1,.1,.25,.25,big);await el('zoom-close').click();
      assert.match(await card(3).locator('.boxes').innerText(),/区域 2/);await action(3,'undo').click();assert.match(await card(3).locator('.boxes').innerText(),/区域 1/);
-     await action(3,'save').click();await done(3);assert.equal(created[2].surfaces[0].regions.length,1);
+     await action(3,'zoom').click();await el('zoom').locator('[data-action=save]').click();await ready(6);assert.equal(await el('zoom').isVisible(),false);await done(3);assert.equal(created[2].surfaces[0].regions.length,1);
      await draw(4);await draw(4,.6,.2,.8,.4);await action(4,'save').click();await done(4);assert.equal(created[3].surfaces[0].regions.length,2);
      const alpha=await page.evaluate(async data=>{const img=new Image();img.src='data:image/png;base64,'+data;await img.decode();const c=document.createElement('canvas');c.width=img.width;c.height=img.height;const x=c.getContext('2d');x.drawImage(img,0,0);return [img.width,img.height,...[200,550,900].map(a=>x.getImageData(a,300,1,1).data[3])];},masks[3].toString('base64'));
      assert.deepEqual(alpha,[1200,1000,0,255,0]);
-     const foot=await el('panel').locator('footer').boundingBox(),tools=await card(4).locator('.card-tools').boundingBox(),left=await card(3).locator('canvas').boundingBox(),right=await card(4).locator('canvas').boundingBox();assert(tools.y+tools.height<=foot.y,'按钮应同屏可见');assert(left.width>=(mode==='compact'?330:500)&&right.width>=(mode==='compact'?330:500),'两款图片必须足够大');assert(Math.abs(left.y-right.y)<2&&right.x>left.x,'两款应左右并排');
-     await page.screenshot({path:'/tmp/temu-custom-multi.png'});
+     await ready(5);await ready(6);const foot=await el('panel').locator('footer').boundingBox(),tools=await card(6).locator('.card-tools').boundingBox(),left=await card(5).locator('canvas').boundingBox(),right=await card(6).locator('canvas').boundingBox();assert(tools.y+tools.height<=foot.y,'按钮应同屏可见');assert(left.width>=330&&right.width>=330,'三款图片必须足够大');assert(Math.abs(left.y-right.y)<2&&right.x>left.x,'补上的款应保持原来的横排位置');
+     await draw(5);const fifth=await card(5).boundingBox();more=true;await el('refresh').click();await ready(7);
+     const retained=await card(5).boundingBox(),first=await card(7).boundingBox();assert(Math.abs(fifth.x-retained.x)<2&&Math.abs(fifth.y-retained.y)<2);assert(first.x<retained.x,'新扫描的款应补入空位置');assert.match(await card(5).locator('.boxes').innerText(),/区域 1/);
+     await page.screenshot({path:'/tmp/temu-custom-multi-'+mode+'.png'});
     }
    } else if(mode==='lostAdd'||mode==='lostEdit') {
-    await action(1,'save').click();await action(1,'verify').waitFor();await draw(2);assert(await action(2,'save').isEnabled());
+    await draw(2);await action(1,'save').click();await el('issues').filter({hasText:'异常 1 款'}).waitFor();await el('problems').locator('summary').click();await el('log').locator('button').click();await action(1,'verify').waitFor();assert(await action(2,'save').isEnabled());assert.match(await card(2).locator('.boxes').innerText(),/区域 1/);
     await action(1,'verify').click();if(mode==='lostEdit')await done(1);else await card(1).locator('.note').filter({hasText:'尚未确认'}).waitFor();
     assert.equal(created.length,1);assert.equal(edited.length,mode==='lostEdit'?1:0);
    } else if(mode==='changed'||mode==='shop') {
     changed=true;if(mode==='shop')await page.evaluate(()=>localStorage.setItem('agentseller-mall-info-id','999'));
-    await card(1).locator('canvas').focus();await page.keyboard.press('Enter');await card(1).locator('.note').filter({hasText:mode==='shop'?'店铺或页面':'图片或尺码'}).waitFor();assert.equal(created.length+edited.length,0);
+    await card(1).locator('canvas').focus();await page.keyboard.press('Enter');if(mode==='shop')await card(1).locator('.note').filter({hasText:'店铺或页面'}).waitFor();else {await el('issues').filter({hasText:'异常 1 款'}).waitFor();await el('problems').locator('summary').click();await el('log').filter({hasText:'图片或尺码'}).waitFor();}assert.equal(created.length+edited.length,0);
    } else if(mode==='missing') {await action(1,'save').click();await done(1);assert.equal(created[0].surfaces[0].baseImage.imageUrl,cdn+'1-1.png');}
   }
   assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);assert(maxReaders<=4);console.log('通过',mode);

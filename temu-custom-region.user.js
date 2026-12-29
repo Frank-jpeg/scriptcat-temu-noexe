@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         TEMU 批量设置定制区域
 // @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
-// @version      1.2.1
-// @description  商品列表逐款框选图片定制区域，默认第 2 张轮播图，同屏放大框选两款，跨页扫描，后台串行保存，不修改库存。
+// @version      1.2.2
+// @description  商品列表逐款框选图片定制区域，默认第 2 张轮播图，横排框选三款，提交后原位补下一款，跨页扫描，后台串行保存，不修改库存。
 // @match        https://agentseller.temu.com/goods/*
 // @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-custom-region.user.js
 // @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-custom-region.user.js
@@ -21,7 +21,7 @@
   const shop = () => localStorage.getItem('agentseller-mall-info-id');
   const onList = () => /^\/goods\/list\/?$/.test(location.pathname);
   const bindingPath = 'product/customization/template/';
-  const version = typeof GM_info === 'undefined' ? '1.2.1' : GM_info.script.version;
+  const version = typeof GM_info === 'undefined' ? '1.2.2' : GM_info.script.version;
   let mall, scanning=false, timer, completed=0;
   const queue = new Map(), ignored = new Set();
   const check = (ok, msg) => { if (!ok) throw new Error(msg); };
@@ -183,7 +183,7 @@
     dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:#13263280}
     header,nav,footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;background:white;border-bottom:1px solid #e2eaed}header b{font-size:18px}.spacer{flex:1}
     small,.muted{font-size:12px;color:#667d87}#spu{width:140px}#range{font-size:12px;color:#667d87}#status{font-size:13px;color:#08766f}#stats{color:#08766f;font-weight:600}
-    #grid{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:minmax(400px,1fr);gap:10px;padding:10px}
+    #grid{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:minmax(400px,1fr);gap:10px;padding:10px}
     .card{display:flex;flex-direction:column;background:white;border:1px solid #dce6e9;border-radius:10px;padding:10px;min-width:0;min-height:0}.card[data-stage=done]{border-color:#63b29f}.card[data-stage=error],.card[data-stage=check]{border-color:#d6907a}
     .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.title{font-weight:600}.name{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:#647983;font-size:12px;margin:3px 0}.note{font-size:12px;min-height:20px;color:#08766f}.bad{color:#b43d22!important}
     .stage{flex:1;min-height:120px;display:grid;place-items:center;background:#edf3f4;position:relative;margin:6px 0;border-radius:7px;overflow:hidden}
@@ -191,12 +191,12 @@
     .tools button,.tools select{font-size:12px;padding:5px 8px}.boxes{font-size:12px;color:#5c7380;margin-bottom:5px}.tools{min-height:30px}
     footer{border-top:1px solid #e2eaed;border-bottom:0;font-size:12px}#background{color:#08766f}#log{max-height:90px;overflow:auto}#problems{color:#a03d23}
     #zoom{width:98vw;height:97vh}.zoom-stage{flex:1;height:auto;margin:10px;min-height:180px}#zoom-tools{padding:10px 16px;background:white}.hint{font-size:12px;color:#607982}
-    @media(max-width:600px){#grid{grid-template-columns:1fr;grid-template-rows:repeat(2,minmax(400px,1fr))}}
+    @media(max-width:600px){#grid{grid-template-columns:1fr;grid-template-rows:repeat(3,minmax(400px,1fr))}.card{grid-column:1!important;grid-row:auto!important}}
     </style>
     <button id="launch" class="primary" hidden>定制区域</button>
     <dialog id="panel" aria-label="批量设置定制区域">
       <header><b>批量设置定制区域</b><small id="shop"></small><span class="spacer"></span><span id="stats"></span><button id="close">收起</button></header>
-      <nav><button id="all">扫描全部商品</button><button id="stop" hidden>停止扫描</button><button id="refresh">刷新最新 50 条</button><button id="next">下一组 2 款</button>
+      <nav><button id="all">扫描全部商品</button><button id="stop" hidden>停止扫描</button><button id="refresh">刷新最新 50 条</button><button id="next">下一组 3 款</button>
         <input id="spu" placeholder="输入 SPU ID" inputmode="numeric"><button id="find">查找</button><span id="range"></span>
       </nav>
       <nav><span class="hint">每款独立画框，双人画两个。按 Enter 提交当前款，后台串行上传。默认第 2 张图，不修改库存。</span></nav>
@@ -227,7 +227,7 @@
   }
   function report() {
     $('problems').hidden=!problems.size; $('issues').textContent='异常 '+problems.size+' 款';$('log').replaceChildren();
-    for(const [id,msg] of problems) {const line=document.createElement('div');line.textContent='SPU '+id+' · '+msg;$('log').append(line);}
+    for(const [id,msg] of problems) {const line=document.createElement('div');line.textContent='SPU '+id+' · '+msg+' ';const button=document.createElement('button');button.textContent='查看并处理';button.onclick=()=>{$('spu').value=id;void scan('find');};line.append(button);$('log').append(line);}
   }
   function paint(item,view) {
     const {canvas,container}=view, img=item.img;
@@ -331,8 +331,9 @@
   }
   function addCard(row) {
     const item={row,productId:+row.productId,boxes:[],undo:[],selected:-1,index:1,stage:'loading',message:'',views:new Set(),toolsets:new Set(),skus:[]};
+    item.slot=[0,1,2].find(n=>!Array.from(cards.values()).some(i=>i.slot===n));
     cards.set(item.productId,item);
-    const card=document.createElement('section');card.className='card';card.dataset.id=item.productId;
+    const card=document.createElement('section');card.className='card';card.dataset.id=item.productId;card.style.gridColumn=item.slot+1;card.style.gridRow=1;
     card.innerHTML='<div class="title"></div><div class="name"></div><div class="note"></div><div class="stage"><div class="empty"></div></div><div class="card-tools"></div>';
     item.card=card;item.note=card.querySelector('.note');item.empty=card.querySelector('.empty');
     card.querySelector('.title').textContent='SPU '+item.productId;card.querySelector('.name').textContent=[row.extCode,row.productName].filter(Boolean).join(' · ');card.querySelector('.name').title=card.querySelector('.name').textContent;
@@ -370,8 +371,8 @@
     zoomItem=null;$('zoom-stage').replaceChildren();$('zoom-tools').replaceChildren();
   }
   function enlarge(item) {if(!item.img||item.drag)return;if(zoom.open)zoom.close();closeZoom();zoomItem=item;$('zoom-title').textContent='SPU '+item.productId+' · 放大框选';zoom.showModal();editor(item,$('zoom-stage'));tools(item,$('zoom-tools'));update(item);}
-  zoom.onclose=closeZoom;zoom.oncancel=e=>{if(zoomItem?.drag)e.preventDefault();};$('zoom-close').onclick=()=>zoom.close();
-  function fill() {if(!panel.open)return;for(const [id,row] of queue){if(cards.size>=2)break;queue.delete(id);if(!jobs.has(id))addCard(row);}controls();}
+  zoom.onclose=()=>{if(!zoom.open)closeZoom();};zoom.oncancel=e=>{if(zoomItem?.drag)e.preventDefault();};$('zoom-close').onclick=()=>zoom.close();
+  function fill() {if(!panel.open)return;for(const [id,row] of queue){if(cards.size>=3)break;queue.delete(id);if(!jobs.has(id))addCard(row);}controls();}
   function discard(item) {for(const v of item.views)v.observer.disconnect();cards.delete(item.productId);item.card.remove();}
   function nextGroup() {
     if(Array.from(cards.values()).some(i=>i.drag))return;
@@ -396,7 +397,7 @@
           const existing=cards.get(+value);
           if(existing){existing.card.scrollIntoView({block:'nearest'});status('该款已在面板');return;}
           const why=reason(rows[0]);check(!why||pending(+value),why+'，已跳过');
-          if(cards.size>=2){const free=Array.from(cards.values()).find(i=>!i.drag && (['done','skipped','error','check'].includes(i.stage)||(i.stage==='ready'&&!i.boxes.length)));check(free,'当前 2 款都有未保存内容，请先提交或切到下一组');discard(free);}
+          if(cards.size>=3){const free=Array.from(cards.values()).find(i=>!i.drag && (['done','skipped','error','check'].includes(i.stage)||(i.stage==='ready'&&!i.boxes.length)));check(free,'当前 3 款都有未保存内容，请先提交或切到下一组');discard(free);}
           ignored.delete(+value);queue.delete(+value);addCard(rows[0]);status('已定位 SPU '+value);return;
         }
         for(const row of result.pageItems) {const id=+row.productId;if(!validId(id)||cards.has(id)||jobs.has(id)||ignored.has(id)||queue.has(id))continue;if(reason(row)&&!pending(id))continue;queue.set(id,row);}
@@ -422,7 +423,7 @@
   }
   function save(item) {
     try{guard();check(editable(item)&&item.img&&item.boxes.length&&!overlaps(item.boxes),'请检查图片和框选区域');check(jobs.size<8,'后台已排队 8 款，请稍候');check(!jobs.has(item.productId)&&!pending(item.productId),'该款正在保存或待核对');
-      jobs.set(item.productId,{...item,boxes:item.boxes.map(b=>({...b})),source:item});item.stage='queued';item.message='已入队，可继续框选其他款';ignored.add(item.productId);problems.delete(item.productId);report();progress(stage||'排队中');void drain();
+      jobs.set(item.productId,{...item,boxes:item.boxes.map(b=>({...b})),source:item});item.stage='queued';item.message='已入队，可继续框选其他款';ignored.add(item.productId);problems.delete(item.productId);report();if(zoomItem===item){zoom.close();closeZoom();}discard(item);fill();progress(stage||'排队中');void drain();
     }catch(e){item.message=e.message;update(item);}
   }
   async function recheck(item) {

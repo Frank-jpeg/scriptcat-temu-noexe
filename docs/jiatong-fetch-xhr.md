@@ -1,6 +1,6 @@
 # 佳同跨境插件 `fetch` 冲突与 XHR 改造 / 回滚记录
 
-核对日期：2026-12-19。
+XHR 改造基线核对于 2026-12-19，现役版本清单同步于 2026-12-28。
 
 ## 1. 冲突原因
 
@@ -28,7 +28,7 @@
 | `temulife5b-自动商品合规-半托版.user.js` | `2026.1219.1` | `deb35be` | `1280f01` | 同上 |
 | `temulife6-自动实拍图.user.js` | `2026.1219.1` | `deb35be` | `1280f01` | `postAutoRealPhotoTemu` 改 XHR；报错附带 `e.message` |
 | `批量报名流量增长.user.js` | `3.7.0` | `2e43f46` | `c7f58e8`（`versions/批量报名流量增长.3.6.0.user.js`） | `api()` 改为 `xhrPost` |
-| `商品上架全托版自改版.user.js` | `1.7.22` | `v1.7.15` 起 | 见 [构建交接](listing-maintenance.md) | 查重 `skc/pageQuery` 走 XHR |
+| `商品上架全托版自改版.user.js` | `1.7.24` | `v1.7.15` 起 | 见 [构建交接](listing-maintenance.md) | 查重 `skc/pageQuery` 走 XHR |
 | `temu-auto-activity-enroll.user.js` | `1.0.1` | `dba487a` | 初始版本即用 XHR | `postTemuXhr` 同源 XHR，详见 [营销活动自动报名](auto-activity-enroll.md) |
 
 ### 回滚操作模板（以单个生命周期脚本为例）
@@ -45,12 +45,12 @@ node --test tests/lifecycle-xhr.test.cjs
 
 仅回退生命周期 1 的 XHR 而不丢 `2026.1219.1..6` 的 UI 改动时，应运行 `git show ddd9193 -- temu-life-1-price.user.js` 对照只还原请求函数，然后提高 `@version` 和 `NOEXE_UI_VERSION`。
 
-## 4. 尚未改造的潜在风险脚本（截至 2026-12-23）
+## 4. 尚未改造的潜在风险脚本（截至 2026-12-28）
 
 以下脚本同时使用了 `@grant GM_*` 和裸 `fetch(...)`；在装有佳同跨境插件的浏览器里若出现 `Illegal invocation` 或接口异常，按同一方案改用同源 `XMLHttpRequest` 即可：
 
 - `archive/合规中心-实拍图-自改版.user.js`（`2026.0731.2`，已归档日常不用，2 处 `fetch`）
-- `TEMU单店巡查脚本.user.js`（`1.9.31`，2 处 `fetch`）
+- `TEMU单店巡查脚本.user.js`（`1.9.34`，2 处 `fetch`）
 
 ## 5. 回归验证
 
