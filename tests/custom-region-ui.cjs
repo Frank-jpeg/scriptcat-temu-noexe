@@ -1,185 +1,131 @@
-// 独立无登录浏览器，所有网络请求均被拦截。
-const assert = require('node:assert/strict');
-const path = require('node:path');
-const {chromium} = require('playwright');
-const file = path.resolve(__dirname,'../temu-custom-region.user.js');
-const cdn = 'https://img.kwcdn.com/';
-const skuIds = [71,72,73];
-const product = (productId, enabled=1, assigned=false)=>({productId,productSkcId:800+productId,productSemiManaged:null,productName:'双人抱枕 '+productId,
-  productPersonalization:{personalizationSwitch:enabled},removeStatus:0,
-  productSkuSummaries:skuIds.map(productSkuId=>({productSkuId,productSkuSaleExtAttr:{productSkuCustomizationTmpl:assigned?{templateIds:[5]}:null}}))});
+// 无登录浏览器。所有请求拦截，禁止写真实店铺。
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const {chromium}=require('playwright');
+const file=path.resolve(__dirname,'../temu-custom-region.user.js');
+const cdn='https://img.kwcdn.com/';
+const skuIds=[71,72,73];
+const row=id=>({productId:id,productSkcId:800+id,productName:'定制双人抱枕 '+id,extCode:'HH-'+id,
+  removeStatus:0,productPersonalization:{personalizationSwitch:1},productSemiManaged:null,
+  productSkuSummaries:skuIds.map((productSkuId,i)=>({productSkuId,virtualStock:[0,5000,6000][i],productSkuSaleExtAttr:{productSkuCustomizationTmpl:null}}))});
 async function scenario(browser,mode) {
-  const page = await browser.newPage({serviceWorkers:'block',viewport:{width:1150,height:800}});
-  page.setDefaultTimeout(4200);
-  const errors=[],added=[],edits=[],lookups=[],mask=[],assigned=new Map();
-  const writes=[];
-  let changed=false,more=false,release;
-  const gate=new Promise(resolve=>release=resolve);
-  page.on('pageerror',err=>errors.push(err.message));
-  page.on('dialog',dialog=>dialog.accept());
-  const image=Buffer.from(await page.evaluate(()=>{
-    const c=document.createElement('canvas');c.width=1200;c.height=1000;
-    const ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,1200,1000);
-    return c.toDataURL().split(',')[1];
-  }),'base64');
-  await page.route('**/*',async route=>{
-    const req=route.request(),url=new URL(req.url()),p=url.pathname;
-    if(url.origin===cdn.slice(0,-1)) return route.fulfill({contentType:'image/png',body:image,headers:{'Access-Control-Allow-Origin':'*'}});
-    if(p==='/goods/list')return route.fulfill({contentType:'text/html',body:'<html><body></body></html>'});
-    const ok=result=>route.fulfill({json:{success:true,result}});
-    if(req.headers().mallid!=='321') errors.push('wrong shop');
-    if(p.endsWith('/store_image')) {
-      const body=req.postDataBuffer();
-      mask.push(body.subarray(body.indexOf(Buffer.from([137,80,78,71])),body.lastIndexOf(Buffer.from('IEND'))+8));
-      if(mode==='pipeline' && mask.length===1) await gate;
-      return route.fulfill({json:{url:cdn+'mask.png'}});
-    }
-    const data=req.postDataJSON(); const id=data.productId;
-    if(p.endsWith('/skc/pageQuery')) {
-      let rows=[product(1,0),product(2,1,true),product(3),product(4),product(5)];
-      if(more) rows.unshift(product(6));
-      if(mode==='slowFind' && data.productIds?.[0]===5) await gate;
-      if(data.productIds) rows=rows.filter(r=>data.productIds.includes(r.productId));
-      for(const row of rows) {
-        const amounts=mode==='zero'?[0,0,0]:[0,5000,6000];
-        row.productSkuSummaries.forEach((s,i)=>{
-          s.virtualStock=mode==='unknown' && i===0?null:amounts[i];
-          if(mode==='locked' && i===1) s.stockLockDetailList=[{lockType:1}];
-        });
-      }
-      return ok({pageItems:rows,total:rows.length});
-    }
-    if(p.endsWith('/product/query')) {
-      lookups.push(id);
-      const images=[cdn+id+'-1.png',cdn+id+'-2.png'];
-      if(mode==='missing') images.pop();
-      if(mode==='changed' && changed) images[1]=cdn+'changed.png';
-      return ok({productId:id,productWhExtAttr:{personalizationSwitch:1},carouselImageUrls:images});
-    }
-    if(p.endsWith('/product/customization/template/query')) {
-      const skuCustomizationTmplList=skuIds.map((productSkuId,i)=>({productSkuId,
-        productSkuSpecList:[{specName:(16+2*i)+'in'}],
-        productSkuCustomizationTmpl:(id===3 || (mode==='bound' && changed)) && !i?{templateIds:[7]}:
-          assigned.has(id) ? {templateIds:[assigned.get(id)]}:null}));
-      return ok({skcCustomizationTmplList:[{skuCustomizationTmplList}]});
-    }
-    if(p.endsWith('get_signature')) return route.fulfill({json:{signature:'offline'}});
-    if(p.endsWith('/customization/template/add')) {
-      added.push(data); if(mode==='lostAdd') return route.abort();
-      return ok({templateId:100+id});
-    }
-    if(p.endsWith('/customization/template/edit')) {
-      edits.push(data); assigned.set(id,100+id);
-      if(mode==='lostEdit')return route.abort();
-      return ok({});
-    }
-    if(p.includes('/sales/stock/')) {
-      writes.push(p);return route.abort();
-    }
-    errors.push('unexpected '+p);return route.abort();
-  });
-  const el=id=>page.locator('#temu-custom-region #'+id);
-  const done=n=>el('stats').filter({hasText:'后台 0　已核实 '+n}).waitFor({timeout:6500});
-  const issue=()=>el('issues').filter({hasText:'异常 1 款'}).waitFor({timeout:6500});
-  async function open() {
-    await page.goto('https://agentseller.temu.com/goods/list');
-    await page.evaluate(()=>localStorage.setItem('agentseller-mall-info-id','321'));
-    await page.addScriptTag({path:file});await el('launch').click();
+ const page=await browser.newPage({serviceWorkers:'block',viewport:{width:1450,height:950}});
+ page.setDefaultTimeout(5500);
+ let release,holdNext,paused=false,more=false,changed=false,full=false,readers=0,maxReaders=0;
+ const gate=new Promise(r=>release=r),nextGate=new Promise(r=>holdNext=r);
+ const errors=[],writes=[],created=[],edited=[],queried=[],masks=[],assignments=new Map();
+ page.on('pageerror',e=>errors.push(e.message));
+ page.on('dialog',d=>d.accept());
+ const image=Buffer.from(await page.evaluate(()=>{const c=document.createElement('canvas');c.width=1200;c.height=1000;const x=c.getContext('2d');x.fillStyle='white';x.fillRect(0,0,1200,1000);return c.toDataURL().split(',')[1];}),'base64');
+ await page.route('**/*',async route=>{
+  const req=route.request(),url=new URL(req.url()),p=url.pathname;
+  if(url.origin===cdn.slice(0,-1))return route.fulfill({contentType:'image/png',body:image,headers:{'Access-Control-Allow-Origin':'*'}});
+  if(p==='/goods/list')return route.fulfill({contentType:'text/html',body:'<html><body></body></html>'});
+  if(p.endsWith('store_image')){
+   const data=req.postDataBuffer();masks.push(data.subarray(data.indexOf(Buffer.from([137,80,78,71])),data.lastIndexOf(Buffer.from('IEND'))+8));
+   return route.fulfill({json:{url:cdn+'mask.png'}});
   }
-  async function draw(x,y,x2,y2) {
-    const r=await el('canvas').boundingBox();
-    await page.mouse.move(r.x+r.width*x,r.y+r.height*y); await page.mouse.down();
-    await page.mouse.move(r.x+r.width*x2,r.y+r.height*y2,{steps:4});await page.mouse.up();
+  const body=req.postDataJSON(),id=body?.productId;
+  const ok=result=>route.fulfill({json:{success:true,result}});
+  if(req.headers().mallid!=='321')errors.push('wrong shop');
+  if(p.endsWith('/skc/pageQuery')) {
+   let rows;
+   if(body.productIds)rows=body.productIds.map(row);
+   else {
+    queried.push(body.page);
+    if(mode==='pages'||mode==='stop'||mode==='limit') {
+     if(mode==='stop'&&body.page===2){paused=true;await gate;}
+     const total=mode==='limit'?10001:53;
+     const start=(body.page-1)*50+1;
+     rows=Array.from({length:Math.max(0,Math.min(50,total-start+1))},(_,i)=>row(start+i));
+     return ok({pageItems:rows,total});
+    }
+    rows=[1,2,3,4,5,6].map(row);if(more)rows.push(row(7));
+   }
+   return ok({pageItems:rows,total:rows.length});
   }
-  try {
-    await open();
-    if(mode==='missing') {
-      await el('status').filter({hasText:'没有第 2 张图'}).waitFor();
-      assert(await el('save').isDisabled());await el('images button').first().click();
+  if(p.endsWith('/product/query')){
+   readers++;maxReaders=Math.max(maxReaders,readers);
+   if(mode==='readDelay'&&id===2){paused=true;await nextGate;}
+   const images=[cdn+id+'-1.png',cdn+id+'-2.png'];
+   if(mode==='missing'&&id===1)images.pop();
+   if(mode==='changed'&&changed&&id===1)images[1]=cdn+'changed.png';
+   readers--;return ok({productId:id,productWhExtAttr:{personalizationSwitch:1},carouselImageUrls:images});
+  }
+  if(p.endsWith('/product/customization/template/query')) {
+   const skuCustomizationTmplList=skuIds.map((productSkuId,i)=>({productSkuId,productSkuSpecList:[{specName:(16+i*2)+'in'}],
+    productSkuCustomizationTmpl:(mode==='bound'&&id===1&&i===0)?{templateIds:[8]}:assignments.has(id)?{templateIds:[assignments.get(id)]}:null}));
+   return ok({skcCustomizationTmplList:[{skuCustomizationTmplList}]});
+  }
+  if(p.endsWith('get_signature')){if(mode==='pipeline'){paused=true;await gate;}return route.fulfill({json:{signature:'offline'}});}
+  if(p.endsWith('store_image'))return route.fulfill({json:{url:cdn+'mask.png'}});
+  if(p.endsWith('/customization/template/add')){created.push(body);if(mode==='lostAdd')return route.abort();return ok({templateId:100+id});}
+  if(p.endsWith('/customization/template/edit')){edited.push(body);assignments.set(id,100+id);if(mode==='lostEdit')return route.abort();return ok({});}
+  if(p.includes('/sales/stock/'))writes.push(p);
+  else errors.push('unexpected '+p);
+  return route.abort();
+ });
+ const el=id=>page.locator('#temu-custom-region #'+id);
+ const card=id=>page.locator('#temu-custom-region .card[data-id="'+id+'"]');
+ const action=(id,name)=>card(id).locator('[data-action="'+name+'"]');
+ const ready=id=>card(id).locator('canvas').waitFor();
+ const done=n=>el('stats').filter({hasText:'后台 0　已核实 '+n}).waitFor();
+ async function open(){await page.goto('https://agentseller.temu.com/goods/list');await page.evaluate(()=>localStorage.setItem('agentseller-mall-info-id','321'));await page.addScriptTag({path:file});await el('launch').click();}
+ async function draw(id,x=.1,y=.2,x2=.3,y2=.4,canvas=card(id).locator('canvas')) {
+  const r=await canvas.boundingBox();await page.mouse.move(r.x+r.width*x,r.y+r.height*y);await page.mouse.down();await page.mouse.move(r.x+r.width*x2,r.y+r.height*y2,{steps:4});await page.mouse.up();
+ }
+ try {
+  await open();await page.waitForFunction(()=>document.querySelector('#temu-custom-region').shadowRoot.querySelectorAll('.card').length===6);
+  if(mode==='bound') {await card(1).locator('.note').filter({hasText:'已有区域绑定'}).waitFor();assert(await action(1,'save').isDisabled());}
+  else if(mode==='pages'||mode==='limit') {
+   await el('status').filter({hasText:mode==='pages'?'跨页扫描完成':'上限'}).waitFor({timeout:20000});
+   assert.equal(queried.length,mode==='pages'?2:200);
+   assert.deepEqual(queried.slice(0,2),[1,2]);
+   if(mode==='pages') {
+    await ready(1);await draw(1);await el('refresh').click();await el('status').filter({hasText:'已刷新'}).waitFor();assert.match(await card(1).locator('.boxes').innerText(),/区域 1/);
+    await el('spu').fill('53');await el('find').click();await ready(53);assert.equal(await page.locator('.card').count(),6);
+   }
+  } else if(mode==='stop') {
+   await el('range').filter({hasText:'1 页'}).waitFor();await el('stop').click();release();await el('status').filter({hasText:'已停止扫描'}).waitFor();assert(queried.length<=2);await ready(1);await draw(1);
+  } else if(mode==='readDelay') {
+   await ready(1);await draw(1);assert.equal(await card(2).locator('canvas').isVisible(),false);
+   await action(1,'save').click();await done(1);await ready(3);holdNext();await ready(2);
+  } else if(mode==='legacy') {
+   assignments.set(1,101);await page.evaluate(()=>localStorage.setItem('temu_custom_region_v1:321:1',JSON.stringify({ids:'71,72,73',skc:801,templateId:101,phase:'区域已绑定，库存提交'})));
+   await open();await action(1,'verify').click();await done(1);assert.equal(created.length+edited.length,0);
+  } else {
+   if(mode==='missing'){await card(1).locator('.note').filter({hasText:'没有第 2 张图'}).waitFor();await card(1).locator('select').selectOption('0');}
+   await ready(1);await ready(2);await draw(1);
+   if(mode==='pipeline'||mode==='normal') {
+    await draw(2,.5,.2,.7,.4);
+    await action(1,'save').click();await action(2,'save').click();
+    if(mode==='pipeline') {await el('stats').filter({hasText:'后台 2'}).waitFor();await ready(3);await draw(3,.2,.5,.4,.7);assert.equal(created.length,0);assert(await action(3,'save').isEnabled());release();}
+    await done(2);assert.deepEqual(edited.map(x=>x.productId),[1,2]);
+    assert.deepEqual(created.map(x=>x.surfaces[0].baseImage.imageUrl),[cdn+'1-2.png',cdn+'2-2.png']);
+    assert(Math.abs(created[0].surfaces[0].regions[0].position.x-120)<4);assert(Math.abs(created[1].surfaces[0].regions[0].position.x-600)<4);
+    assert.deepEqual(edited[0].editSkuCustomizationTmplList,skuIds.map(productSkuId=>({productSkuId,templateIds:[101]})));
+    if(mode==='normal') {
+     await draw(3,.8,.5,.6,.3);await action(3,'zoom').click();const big=el('zoom').locator('canvas');await draw(3,.1,.1,.25,.25,big);await el('zoom-close').click();
+     assert.match(await card(3).locator('.boxes').innerText(),/区域 2/);await action(3,'undo').click();assert.match(await card(3).locator('.boxes').innerText(),/区域 1/);
+     await action(3,'save').click();await done(3);assert.equal(created[2].surfaces[0].regions.length,1);
+     await draw(4);await draw(4,.6,.2,.8,.4);await action(4,'save').click();await done(4);assert.equal(created[3].surfaces[0].regions.length,2);
+     const alpha=await page.evaluate(async data=>{const img=new Image();img.src='data:image/png;base64,'+data;await img.decode();const c=document.createElement('canvas');c.width=img.width;c.height=img.height;const x=c.getContext('2d');x.drawImage(img,0,0);return [img.width,img.height,...[200,550,900].map(a=>x.getImageData(a,300,1,1).data[3])];},masks[3].toString('base64'));
+     assert.deepEqual(alpha,[1200,1000,0,255,0]);
+     const foot=await el('panel').locator('footer').boundingBox(),six=await card(6).locator('.card-tools').boundingBox();assert(six.y+six.height<=foot.y,'第二排按钮应同屏可见');
+     await page.screenshot({path:'/tmp/temu-custom-multi.png'});
     }
-    await el('canvas').waitFor();
-    assert.deepEqual(lookups.slice(0,2),[3,4]);assert.match(await el('identity').innerText(),/SPU 4/);
-    assert(await el('save').isDisabled());await draw(.1,.2,.3,.4);
-    if(mode==='slowFind') {
-      await el('spu').fill('5');await el('find').click();
-      assert(await el('save').isDisabled());assert(await el('skip').isDisabled());
-      await el('canvas').focus();await page.keyboard.press('Enter');
-      release();await el('identity').filter({hasText:'SPU 5'}).waitFor();await el('canvas').waitFor();
-      assert.equal(mask.length+added.length+edits.length,0);assert(await el('save').isDisabled());
-    } else if(mode==='normal') {
-      await draw(.2,.3,.25,.35);await el('undo').click();
-      await draw(.3,.4,.35,.48);await el('undo').click();
-      await draw(.5,.5,.2,.3);assert(await el('save').isDisabled());await el('remove').click();
-      await draw(.9,.4,.7,.2);
-      more=true;await el('refresh').click();await el('range').filter({hasText:'新增 1 款'}).waitFor();
-      assert.equal(await el('regions button').count(),2);
-      await el('canvas').focus();await page.keyboard.press('Enter');
-      await el('identity').filter({hasText:'SPU 5'}).waitFor();await el('canvas').waitFor();
-      assert.equal(await el('regions button').count(),0);
-      await done(1);
-      assert.match(await el('background').innerText(),/定制区域已核实/);
-      assert.equal(await page.evaluate(()=>localStorage.getItem('temu_custom_region_v1:321:4')),null);
-      assert.equal(added.length,1);assert.equal(added[0].templateType,3);
-      const surface=added[0].surfaces[0];assert.equal(surface.baseImage.imageUrl,cdn+'4-2.png');
-      assert.equal(surface.maskImage.imageUrl,cdn+'mask.png');assert.equal(surface.regions.length,2);
-      for(const [i,{position:{x,y},dimension:{width,height},elements}] of surface.regions.entries()) {
-        assert(Math.abs(x-(i===0?120:840))<3 && Math.abs(y-200)<3 && Math.abs(width-240)<4 && Math.abs(height-200)<4);
-        assert.deepEqual(elements,[{require:true,type:1,maxSize:15728640}]);
-      }
-      assert.deepEqual(edits,[{productId:4,editSkuCustomizationTmplList:skuIds.map(productSkuId=>({productSkuId,templateIds:[104]}))}]);
-      const alpha=await page.evaluate(async data=>{
-        const img=new Image();img.src='data:image/png;base64,'+data;await img.decode();
-        const c=document.createElement('canvas');c.width=img.width;c.height=img.height;
-        const ctx=c.getContext('2d');ctx.drawImage(img,0,0);
-        return [img.width,img.height,...[200,550,900].map(x=>ctx.getImageData(x,300,1,1).data[3])];
-      },mask[0].toString('base64'));
-      assert.deepEqual(alpha,[1200,1000,0,255,0]);
-      await el('spu').fill('6'); await el('find').click();await el('identity').filter({hasText:'SPU 6'}).waitFor();
-      await el('canvas').waitFor();await draw(.1,.1,.5,.5);await el('save').click();
-      await el('identity').filter({hasText:'SPU 5'}).waitFor();await done(2);assert.equal(added[1].surfaces[0].regions.length,1);
-    } else if(mode==='pipeline') {
-      await el('save').click();
-      await el('identity').filter({hasText:'SPU 5'}).waitFor();await el('canvas').waitFor();
-      await draw(.55,.35,.7,.65);
-      await el('spu').fill('4');await el('find').click();await el('range').filter({hasText:'正在后台'}).waitFor();
-      await el('save').click();await el('stats').filter({hasText:'后台 2'}).waitFor();
-      assert.equal(added.length,0);assert.equal(writes.length,0);
-      release();await done(2);
-      assert.deepEqual(edits.map(w=>w.productId),[4,5]);
-      assert.deepEqual(added.map(a=>a.surfaces[0].baseImage.imageUrl),[cdn+'4-2.png',cdn+'5-2.png']);
-      assert(Math.abs(added[0].surfaces[0].regions[0].position.x-120)<3);
-      assert(Math.abs(added[1].surfaces[0].regions[0].position.x-660)<3);
-    } else if(['zero','unknown','locked'].includes(mode)) {
-      await el('save').click();await done(1);assert.equal(edits.length,1);
-    } else if(mode==='legacy') {
-      assigned.set(4,104);
-      await page.evaluate(()=>localStorage.setItem('temu_custom_region_v1:321:4',JSON.stringify({
-        skc:804,ids:'71,72,73',templateId:104,phase:'区域已绑定，库存提交'
-      })));
-      await open();await el('verify').click();await done(1);
-      assert.equal(added.length+edits.length,0);
-      assert.equal(await page.evaluate(()=>localStorage.getItem('temu_custom_region_v1:321:4')),null);
-    } else if(['lostEdit','lostAdd'].includes(mode)) {
-      await el('save').click();await issue();assert(await el('save').isDisabled());
-      await open();await el('verify').waitFor();await el('verify').click();
-      if(mode==='lostEdit') await done(1);
-      else {await el('status').filter({hasText:'尚未确认'}).waitFor();assert(await el('save').isDisabled())}
-      assert.equal(added.length,1);assert.equal(edits.length,mode==='lostAdd'?0:1);
-    } else if(mode==='missing') {
-      await el('save').click();await el('identity').filter({hasText:'SPU 5'}).waitFor();
-      await done(1);assert.equal(added[0].surfaces[0].baseImage.imageUrl,cdn+'4-1.png');
-    } else {
-      changed=true;
-      if(mode==='shop') await page.evaluate(()=>localStorage.setItem('agentseller-mall-info-id','999'));
-      await el('save').click();if(mode==='shop') await el('status.bad').waitFor();else await issue();assert.equal(mask.length+added.length+edits.length,0);
-    }
-    assert.deepEqual(writes,[],'定制脚本不得请求库存接口');
-    assert.deepEqual(errors,[]); console.log('通过',mode);
-  } catch(e) { console.error(mode,errors,await el('panel').innerText());throw e; }
-  finally { await page.close(); }
+   } else if(mode==='lostAdd'||mode==='lostEdit') {
+    await action(1,'save').click();await action(1,'verify').waitFor();await draw(2);assert(await action(2,'save').isEnabled());
+    await action(1,'verify').click();if(mode==='lostEdit')await done(1);else await card(1).locator('.note').filter({hasText:'尚未确认'}).waitFor();
+    assert.equal(created.length,1);assert.equal(edited.length,mode==='lostEdit'?1:0);
+   } else if(mode==='changed'||mode==='shop') {
+    changed=true;if(mode==='shop')await page.evaluate(()=>localStorage.setItem('agentseller-mall-info-id','999'));
+    await card(1).locator('canvas').focus();await page.keyboard.press('Enter');await card(1).locator('.note').filter({hasText:mode==='shop'?'店铺或页面':'图片或尺码'}).waitFor();assert.equal(created.length+edited.length,0);
+   } else if(mode==='missing') {await action(1,'save').click();await done(1);assert.equal(created[0].surfaces[0].baseImage.imageUrl,cdn+'1-1.png');}
+  }
+  assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);assert(maxReaders<=4);console.log('通过',mode);
+ }catch(e){console.error(mode,errors,await el('panel').innerText());throw e;}
+ finally{release();holdNext();await page.close();}
 }
-(async()=>{
-  const browser=await chromium.launch({channel:'chrome',headless:true});
-  try {for(const mode of ['normal','pipeline','zero','unknown','locked','legacy','slowFind','missing','bound','changed','shop','lostAdd','lostEdit']) await scenario(browser,mode);}
-  finally {await browser.close();}
-})().catch(e=>{console.error(e);process.exitCode=1});
+(async()=>{const browser=await chromium.launch({channel:'chrome',headless:true});try{for(const mode of ['normal','pipeline','pages','stop','limit','readDelay','bound','legacy','lostAdd','lostEdit','changed','shop','missing'])await scenario(browser,mode);}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

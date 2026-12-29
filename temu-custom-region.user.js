@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         TEMU 批量设置定制区域
 // @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
-// @version      1.1.1
-// @description  商品列表逐款框选图片定制区域，默认第 2 张轮播图，后台保存并核对所有尺码的区域绑定，不修改库存。
+// @version      1.2.0
+// @description  商品列表逐款框选图片定制区域，默认第 2 张轮播图，同屏框选六款，跨页扫描，后台串行保存，不修改库存。
 // @match        https://agentseller.temu.com/goods/*
 // @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-custom-region.user.js
 // @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-custom-region.user.js
@@ -21,8 +21,8 @@
   const shop = () => localStorage.getItem('agentseller-mall-info-id');
   const onList = () => /^\/goods\/list\/?$/.test(location.pathname);
   const bindingPath = 'product/customization/template/';
-  const version = typeof GM_info === 'undefined' ? '1.1.1' : GM_info.script.version;
-  let mall, current, busy = false, scanning = false, finding = false, pageNo = 0, timer, completed = 0;
+  const version = typeof GM_info === 'undefined' ? '1.2.0' : GM_info.script.version;
+  let mall, scanning=false, timer, completed=0;
   const queue = new Map(), ignored = new Set();
   const check = (ok, msg) => { if (!ok) throw new Error(msg); };
   const validId = n => /^\d+$/.test(n) && Number.isSafeInteger(+n) && +n > 0;
@@ -175,391 +175,267 @@
   }
   ui.innerHTML = `
     <style>
-    :host{all:initial;font:14px/1.55 system-ui,'PingFang SC',sans-serif;color:#172d39}
-    *{box-sizing:border-box} [hidden]{display:none!important}
-    button,input{font:inherit;color:inherit;background:white;padding:6px 11px;border:1px solid #ccd8da;border-radius:7px;min-width:0}
-    button{cursor:pointer}button:enabled:hover{border-color:#08766f;background:#effaf8}button:disabled{opacity:.45;cursor:default}
-    button.primary{background:#08766f;color:white;border-color:#08766f;font-weight:600}button.primary:enabled:hover{background:#065d59}
+    :host{all:initial;font:14px/1.5 system-ui,'PingFang SC',sans-serif;color:#17313b}*{box-sizing:border-box}[hidden]{display:none!important}
+    button,input,select{font:inherit;color:inherit;padding:6px 10px;background:white;border:1px solid #cbd8dc;border-radius:7px;min-width:0}
+    button,select,summary{cursor:pointer}button:disabled{opacity:.45;cursor:default}button:enabled:hover{border-color:#08766f;background:#eaf8f5}.primary{background:#08766f;color:white;border-color:#08766f;font-weight:600}
     #launch{position:fixed;z-index:2147483600;right:12px;bottom:22%;padding:10px 14px;box-shadow:0 3px 14px #10343636}
-    dialog{color:inherit;background:#fff;border:0;border-radius:15px;width:min(1100px,97vw);height:min(865px,96vh);max-height:96vh;max-width:97vw;padding:0;box-shadow:0 12px 60px #17243144}
-    dialog::backdrop{background:#13263280}dialog[open]{display:flex;flex-direction:column;overflow:auto}
-    header,nav,footer,.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-    header,nav,footer{padding:12px 18px;border-bottom:1px solid #e4ebee}header b{font-size:18px}
-    .muted,small,#range{color:#60727e;font-size:13px}.spacer{flex:1}#spu{width:150px}
-    main{flex:1;display:grid;grid-template-columns:minmax(300px,1fr) 300px;min-height:345px}
-    #stage{background:#eaf0f2;display:grid;place-items:center;position:relative;min-width:0;overflow:hidden}
-    canvas{position:absolute;touch-action:none;cursor:crosshair;box-shadow:0 3px 12px #14324516;outline:none}
-    aside{padding:18px;overflow:auto}#name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
-    #identity{font-size:16px;font-weight:650}#specs,#name{margin-top:5px}hr{border:none;border-top:1px solid #e4ebee;margin:16px 0}
-    #images{display:flex;gap:5px;flex-wrap:wrap;margin:8px 0}#images button{padding:1px;position:relative;overflow:hidden}#images img{display:block;width:45px;height:45px;object-fit:contain}
-    #images span{position:absolute;bottom:0;right:0;padding:0 4px;background:#123c47bc;color:#fff;font-size:11px}
-    #images [aria-pressed=true],#regions [aria-pressed=true]{border-color:#08766f;box-shadow:0 0 0 1px #08766f}
-    #regions{display:grid;gap:6px;margin:12px 0}#regions button{text-align:left;font-variant-numeric:tabular-nums;font-size:13px}
-    footer{border-top:1px solid #e4ebee;min-height:66px}#status{flex:1;min-width:160px;color:#06645e;overflow-wrap:anywhere}#status.bad,#range.bad{color:#af361a}
-    #save{padding:10px 16px}#empty{padding:24px;color:#556a74;text-align:center}#stats{font-weight:600;color:#08766f}
-    @media(max-width:780px){main{grid-template-columns:minmax(230px,1fr) 240px}aside{padding:10px}}
-    #tasks{padding:6px 18px;color:#075e57;background:#eff9f7;font-size:13px}
-    #problems{color:#a53d16}summary{cursor:pointer}#log{max-height:88px;overflow:auto}
+    dialog{font:inherit;color:inherit;border:0;border-radius:14px;padding:0;width:min(1500px,97vw);height:95vh;max-height:95vh;max-width:97vw;background:#f4f7f8;box-shadow:0 12px 60px #17243144}
+    dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:#13263280}
+    header,nav,footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;background:white;border-bottom:1px solid #e2eaed}header b{font-size:18px}.spacer{flex:1}
+    small,.muted{font-size:12px;color:#667d87}#spu{width:140px}#range{font-size:12px;color:#667d87}#status{font-size:13px;color:#08766f}#stats{color:#08766f;font-weight:600}
+    #grid{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,minmax(285px,1fr));gap:10px;padding:10px}
+    .card{display:flex;flex-direction:column;background:white;border:1px solid #dce6e9;border-radius:10px;padding:10px;min-width:0;min-height:0}.card[data-stage=done]{border-color:#63b29f}.card[data-stage=error],.card[data-stage=check]{border-color:#d6907a}
+    .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.title{font-weight:600}.name{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:#647983;font-size:12px;margin:3px 0}.note{font-size:12px;min-height:20px;color:#08766f}.bad{color:#b43d22!important}
+    .stage{flex:1;min-height:120px;display:grid;place-items:center;background:#edf3f4;position:relative;margin:6px 0;border-radius:7px;overflow:hidden}
+    canvas{display:block;position:absolute;touch-action:none;cursor:crosshair;outline:none;background:white}.empty{text-align:center;font-size:13px;color:#687d86;padding:14px}
+    .tools button,.tools select{font-size:12px;padding:5px 8px}.boxes{font-size:12px;color:#5c7380;margin-bottom:5px}.tools{min-height:30px}
+    footer{border-top:1px solid #e2eaed;border-bottom:0;font-size:12px}#background{color:#08766f}#log{max-height:90px;overflow:auto}#problems{color:#a03d23}
+    #zoom{width:min(1100px,97vw);height:94vh}.zoom-stage{flex:1;height:auto;margin:10px;min-height:180px}#zoom-tools{padding:10px 16px;background:white}.hint{font-size:12px;color:#607982}
+    @media(max-width:900px){#grid{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(3,minmax(285px,1fr))}}
     </style>
     <button id="launch" class="primary" hidden>定制区域</button>
     <dialog id="panel" aria-label="批量设置定制区域">
       <header><b>批量设置定制区域</b><small id="shop"></small><span class="spacer"></span><span id="stats"></span><button id="close">收起</button></header>
-      <nav><button id="refresh">刷新最新 50 款</button><button id="older">再查 50 款</button><input id="spu" placeholder="输入 SPU ID" inputmode="numeric"><button id="find">查找</button><span id="range"></span></nav>
-      <div id="tasks"><b>仅设置定制区域　</b><span id="background">保存后可继续框选下一款</span>
-        <details id="problems" hidden><summary id="issues"></summary><div id="log"></div></details></div>
-      <main><div id="stage"><div id="empty">暂无待处理商品</div><canvas id="canvas" tabindex="0" hidden></canvas></div>
-      <aside><div id="identity"></div><div id="name" class="muted"></div><div id="specs"></div>
-        <hr><b>背景图</b>　<small id="size">默认第 2 张</small><div id="images"></div>
-        <hr><div class="row"><b>定制区域</b><span class="spacer"></span><small>买家必须上传图片</small></div>
-        <div class="muted">拖动框选头部，双人画两个框。拖框移动，拖角缩放，两个框之间留空隙。</div>
-        <div id="regions"></div><div class="row"><button id="undo">撤销</button><button id="remove">删除选中</button><button id="clear">清空</button></div>
-      </aside></main>
-      <footer><div role="status" id="status"></div><button id="verify" hidden>复查绑定</button><button id="skip">跳过</button><button id="save" class="primary">保存并下一款　Enter</button></footer>
-    </dialog>`;
+      <nav><button id="all">扫描全部商品</button><button id="stop" hidden>停止扫描</button><button id="refresh">刷新最新 50 条</button><button id="next">下一组 6 款</button>
+        <input id="spu" placeholder="输入 SPU ID" inputmode="numeric"><button id="find">查找</button><span id="range"></span>
+      </nav>
+      <nav><span class="hint">每款独立画框，双人画两个。按 Enter 提交当前款，后台串行上传。默认第 2 张图，不修改库存。</span></nav>
+      <div id="grid"></div>
+      <footer><span id="status">正在准备商品…</span><span class="spacer"></span><span id="background"></span><details id="problems" hidden><summary id="issues"></summary><div id="log"></div></details></footer>
+    </dialog>
+    <dialog id="zoom" aria-label="放大框选"><header><b id="zoom-title"></b><span class="spacer"></span><button id="zoom-close">返回多款</button></header><div id="zoom-stage" class="stage zoom-stage"></div><div id="zoom-tools"></div></dialog>
+  `;
   document.body.appendChild(host);
-  const panel=$('panel'), canvas=$('canvas'), ctx=canvas.getContext('2d');
-  let selected=-1, drag=null, undo=[], lastResult='';
-  function status(msg, bad=false) {
-    $('status').textContent=msg; $('status').classList.toggle('bad',bad);
-  }
-  function range(msg,bad=false) {
-    $('range').textContent=msg; $('range').classList.toggle('bad',bad);
-  }
+  const panel=$('panel'), zoom=$('zoom');
+  const cards=new Map(), jobs=new Map(), problems=new Map();
+  let working=false, activeId, stage='', latest='', stopped=false, zoomItem, readers=0;
+  const prepQueue=[];
+  const editable=item=>item.stage==='ready' && !item.drag;
+  function status(msg,bad=false) { $('status').textContent=msg; $('status').classList.toggle('bad',bad); }
   function controls() {
-    const locked=busy || finding || !!drag;
-    const count=current?.boxes.length || 0;
-    $('stats').textContent='待处理 '+(queue.size+Number(!!current))+'　后台 '+jobs.size+'　已核实 '+completed;
-    for(const id of ['refresh','find','older']) $(id).disabled=locked || scanning;
-    $('skip').disabled=locked || !current;
-    $('verify').hidden=!current?.pending;
-    $('verify').disabled=locked;
-    $('close').disabled=locked;
-    $('undo').disabled=locked || !undo.length;
-    $('remove').disabled=locked || selected<0;
-    $('clear').disabled=locked || !count;
-    $('save').textContent=jobs.size>=8?'后台已满，请稍候':'保存并下一款　Enter';
-    $('save').disabled=locked || jobs.size>=8 ||  !current?.img || !count || !!current.pending || overlaps(current.boxes);
-    if(current?.pending) {
-      for(const id of ['undo','remove','clear']) $(id).disabled=true;
-    }
-    for(const b of ui.querySelectorAll('#images button,#regions button')) b.disabled=locked || !!current?.pending;
+    $('stats').textContent='待处理 '+(queue.size+Array.from(cards.values()).filter(i=>!['done','skipped'].includes(i.stage)).length)+'　后台 '+jobs.size+'　已核实 '+completed;
+    for(const id of ['all','refresh','find']) $(id).disabled=scanning || shop()!==mall;
+    $('stop').hidden=!scanning; $('next').disabled=!queue.size || !!Array.from(cards.values()).find(i=>i.drag);
+    for(const i of cards.values()) update(i);
   }
-  function resize() {
-    if (!current?.img || !panel.open) return;
-    const stage=$('stage');
-    const scale=Math.min((stage.clientWidth-24)/canvas.width,(stage.clientHeight-24)/canvas.height);
-    canvas.style.width=canvas.width*scale+'px'; canvas.style.height=canvas.height*scale+'px';
-    paint();
-  }
-  new ResizeObserver(resize).observe($('stage'));
-  const corners=b=>[[b.x,b.y],[b.x+b.width,b.y],[b.x,b.y+b.height],[b.x+b.width,b.y+b.height]];
-  function paint() {
-    if(!current?.img) return;
-    const unit=canvas.width/(canvas.getBoundingClientRect().width || canvas.width);
-    ctx.clearRect(0,0,canvas.width,canvas.height); ctx.drawImage(current.img,0,0);
-    current.boxes.forEach((b,i)=>{
-      const color=overlaps(current.boxes)?'#cc3115':i===selected?'#0066db':'#00856f';
-      ctx.strokeStyle=color; ctx.fillStyle=color+'20'; ctx.lineWidth=2*unit;
-      ctx.fillRect(b.x,b.y,b.width,b.height); ctx.strokeRect(b.x,b.y,b.width,b.height);
-      ctx.fillStyle=color; ctx.fillRect(b.x,b.y,22*unit,21*unit);
-      ctx.font='bold '+13*unit+'px sans-serif';ctx.fillStyle='white';ctx.fillText(i+1,b.x+6*unit,b.y+15*unit);
-      if(i===selected) for(const [x,y] of corners(b)) {
-        ctx.fillRect(x-4*unit,y-4*unit,8*unit,8*unit);ctx.strokeRect(x-4*unit,y-4*unit,8*unit,8*unit);
-      }
-    });
-  }
-  function redraw() {
-    paint(); $('regions').replaceChildren();
-    current?.boxes.forEach((b,i)=>{
-      const btn=document.createElement('button'); btn.setAttribute('aria-pressed',i===selected);
-      btn.textContent=(i+1)+'　起点 '+b.x+', '+b.y+'　'+b.width+' × '+b.height;
-      btn.onclick=()=>{selected=i;redraw();canvas.focus()}; $('regions').append(btn);
-    });
-    if(current?.img && !busy && !current.pending) {
-      const clash=overlaps(current.boxes);
-      status(clash?'框重叠或相接，请挪开后再保存':(lastResult || '请确认白底图和框选位置')+'　将应用到全部 '+current.skus.length+' 个 SKU',clash);
-    }
-    controls();
-  }
-  const clamp=(v,max)=>Math.max(0,Math.min(max,v));
-  function point(e) {
-    const r=canvas.getBoundingClientRect();
-    return [clamp(Math.round((e.clientX-r.left)*canvas.width/r.width),canvas.width),clamp(Math.round((e.clientY-r.top)*canvas.height/r.height),canvas.height)];
-  }
-  function remember(boxes) { undo.push(boxes); if(undo.length>50) undo.shift(); }
-  canvas.onpointerdown=e=>{
-    if(busy || finding || drag || e.button!==0 || !current?.img || current.pending) return;
-    const [x,y]=point(e), boxes=current.boxes, before=boxes.slice();
-    const tolerance=9*canvas.width/canvas.getBoundingClientRect().width;
-    let corner=-1;
-    selected=boxes.findIndex(b=>{
-      corner=corners(b).findIndex(([a,c])=>Math.hypot(a-x,c-y)<=tolerance);
-      return corner>=0;
-    });
-    if(selected<0) selected=boxes.findIndex(b=>x>=b.x && x<=b.x+b.width && y>=b.y && y<=b.y+b.height);
-    if(selected<0 && boxes.length>=10) {redraw();status('最多添加 10 个区域',true);return;}
-    const original=boxes[selected];
-    const anchor=corner>=0?corners(original)[3-corner]:[x,y];
-    if(!original) selected=boxes.push({x,y,width:0,height:0})-1;
-    drag={id:e.pointerId,before,anchor,move:corner<0 && original};
-    canvas.setPointerCapture(e.pointerId); canvas.focus(); controls(); paint();
-  };
-  canvas.onpointermove=e=>{
-    if(drag?.id!==e.pointerId) return;
-    const [x,y]=point(e), {move:b,anchor:[a,c]}=drag;
-    current.boxes[selected]=b ? {...b,x:clamp(b.x+x-a,canvas.width-b.width),y:clamp(b.y+y-c,canvas.height-b.height)} :
-      {x:Math.min(a,x),y:Math.min(c,y),width:Math.abs(x-a),height:Math.abs(y-c)};
-    paint();
-  };
-  function endDrag(cancel) {
-    if(!drag) return;
-    const b=current.boxes[selected];
-    if(cancel || !b.width || !b.height) current.boxes=drag.before;
-    else if(JSON.stringify(drag.before)!==JSON.stringify(current.boxes)) remember(drag.before);
-    selected=Math.min(selected,current.boxes.length-1); drag=null; redraw();
-  }
-  canvas.onpointerup=e=>{if(drag?.id===e.pointerId){canvas.onpointermove(e);endDrag(false)}};
-  canvas.onlostpointercapture=canvas.onpointercancel=e=>{if(drag?.id===e.pointerId) endDrag(true)};
-  $('undo').onclick=()=>{current.boxes=undo.pop();selected=current.boxes.length-1;redraw()};
-  $('remove').onclick=()=>{remember(current.boxes.slice());current.boxes.splice(selected,1);selected=current.boxes.length-1;redraw()};
-  $('clear').onclick=()=>{remember(current.boxes);current.boxes=[];selected=-1;redraw()};
-  function resetCanvas() {
-    selected=-1; undo=[]; canvas.hidden=true; $('empty').hidden=false;
-    $('regions').replaceChildren(); $('size').textContent='默认第 2 张';
-    if(current) { current.boxes=[]; current.img=null; }
-  }
-  async function choose(index,cached) {
-    guard();
-    if(current.img && current.index===index) return;
-    if(current.boxes.length && !confirm('换图会清空当前框选，继续吗？')) return;
-    resetCanvas(); current.index=index;
-    Array.from($('images').children).forEach((b,i)=>b.setAttribute('aria-pressed',i===index));
-    check(current.images[index],'没有第 2 张图，请从右侧选择白底图');
-    $('empty').textContent='正在读取原图…';
-    status('正在读取第 '+(index+1)+' 张轮播图…');
-    const img=cached || await loadImage(current.images[index]);
-    guard(); current.img=img;
-    canvas.width=img.naturalWidth; canvas.height=img.naturalHeight;
-    $('size').textContent='图 '+(index+1)+' · '+canvas.width+' × '+canvas.height;
-    $('empty').hidden=true; canvas.hidden=false; resize(); canvas.focus();
-    status((lastResult || '请确认白底图，拖动鼠标画框')+'　将应用到全部 '+current.skus.length+' 个 SKU');
-  }
-  function showProduct(row) {
-    $('identity').textContent=row?'SPU '+row.productId:'';
-    $('name').textContent=row?[row.extCode,row.productName].filter(Boolean).join(' · '):'';
-    $('specs').textContent=''; $('images').replaceChildren(); resetCanvas();
-  }
-  function waitForCheck(entry,msg='') {
-    current.pending=entry;
-    const note=entry.templateId?'模板 '+entry.templateId+'，点复查绑定':'请在平台核对，勿重复提交';
-    status([msg,entry.phase+'待核对',note].filter(Boolean).join(' · '),true);
-    if(canvas.hidden) $('empty').textContent='此款有待核对记录，已拦截重复提交';
-  }
-  function preload() {
-    if(!panel.open || !current?.img || current.pending || busy || finding || shop()!==mall) return;
-    const row=queue.values().next().value;
-    if(!row || preview?.row===row || pending(+row.productId)) return;
-    const task={row};
-    preview=task;
-    task.ready=(async()=>{
-      const item=await inspect(row);
-      if(!item.skus.some(s=>attached(s).length) && item.images[1]) {
-        task.img=await loadImage(item.images[1]);
-      }
-      return item;
-    })().catch(()=>null);
-  }
-  async function next() {
-    current=null; showProduct(null);
-    while(queue.size) {
-      guard();
-      const [id,row]=queue.entries().next().value;
-      queue.delete(id); current={row,productId:id,boxes:[]}; showProduct(row);
-      $('empty').textContent='正在核对 SPU '+id+'…'; controls();
-      const entry=pending(id);
-      if(entry) {waitForCheck(entry);return;}
-      const cached=preview?.row===row?preview:null;
-      preview=null;
-      const item=(await cached?.ready) || await inspect(row);
-      guard();
-      if(item.skus.some(s=>attached(s).length)) {
-        ignored.add(id);lastResult='SPU '+id+' 已有绑定，已跳过'; current=null;showProduct(null);continue;
-      }
-      Object.assign(current,item);
-      $('specs').textContent=item.skus.map(s=>s.productSkuSpecList?.map(p=>p.specName).join('/') || s.productSkuId).join(' · ');
-      item.images.forEach((url,i)=>{
-        const btn=document.createElement('button'),img=new Image(),num=document.createElement('span');
-        btn.title='轮播图 '+(i+1);num.textContent=i+1; img.alt='图 '+(i+1);
-        try { img.crossOrigin='anonymous';img.src=imageURL(url); } catch { img.alt='无效'; }
-        btn.append(img,num); btn.onclick=()=>run(()=>choose(i)); $('images').append(btn);
-      });
-      controls(); await choose(1,cached?.img); return;
-    }
-    $('empty').textContent='当前队列已空，可按 SPU 查找或继续查询历史商品';
-    status(lastResult || '未找到待处理款，面板打开期间每 30 秒检查最新 50 款');
-  }
-  async function run(action) {
-    if(busy || finding || drag) return;
-    busy=true; controls();
-    try { guard(); await action(); }
-    catch(e) {
-      const entry=current && pending(current.productId);
-      if(entry) waitForCheck(entry,e.message);
-      else {
-        status(e.message,true);
-        if(canvas.hidden) $('empty').textContent=e.message;
-      }
-    } finally { busy=false; controls(); preload(); }
-  }
-  function stopPolling() { clearInterval(timer); timer=null; }
-  function poll() {
-    stopPolling();
-    timer=setInterval(()=>{
-      if(panel.open && !document.hidden && !busy && !scanning && !drag) scan('auto');
-    },30000);
-  }
-  async function scan(mode) {
-    if(scanning || busy || drag) return;
-    const exact=mode==='find', page=mode==='older'?pageNo+1:1;
-    const value=$('spu').value.trim();
-    if(exact && !validId(value)) {range('请输入有效 SPU ID',true);return;}
-    if(page>200) {range('已到查询上限，请按 SPU 查找',true);return;}
-    scanning=true; finding=exact; controls();range('正在查询…');
-    try {
-      const {pageItems,total}=await list(page,exact?+value:null);
-      guard();
-      const rows=pageItems.filter(r=>validId(r.productId) && (!exact || +r.productId===+value));
-      if(exact) {
-        if(jobs.has(+value)) {range('该款正在后台保存');return;}
-        if(rows.length!==1) {range(rows.length?'多个 SKC，请在平台核对':'暂未查到，请稍后重查',true);return;}
-        if(current?.productId===+value && current.img) {range('已在当前画布');return;}
-        const why=reason(rows[0]);
-        if(why && !pending(+value)) {range(why+'，已跳过');return;}
-        if(current?.boxes.length && !confirm('查找其他商品会清空本款框选，继续吗？')) {range('保留当前商品');return;}
-        if(current && current.productId!==+value) queue.set(current.productId,current.row);
-        ignored.delete(+value);queue.delete(+value);
-        const rest=Array.from(queue);queue.clear();queue.set(+value,rows[0]);
-        for(const [id,row] of rest) queue.set(id,row);
-        current=null;lastResult='';range('已定位 SPU '+value);
-      } else {
-        pageNo=Math.max(page,pageNo);
-        let added=0;
-        for(const row of rows) {
-          const id=+row.productId;
-          if(current?.productId===id || ignored.has(id) || queue.has(id)) continue;
-          if(reason(row) && !pending(id)) continue;
-          queue.set(id,row);added++;
-        }
-        range('第 '+page+' 页 · '+rows.length+' 条 / 共 '+(total ?? '未知')+' 条 · 新增 '+added+' 款');
-      }
-      if(!timer && panel.open) poll();
-      finding=false;
-      if(!current && !busy && panel.open) await run(next);
-    } catch(e) {stopPolling(); range(e.message+'，已暂停自动查询',true);}
-    finally {finding=false;scanning=false;controls();preload();}
-  }
-  $('refresh').onclick=()=>scan('refresh'); $('older').onclick=()=>scan('older'); $('find').onclick=()=>scan('find');
-  $('skip').onclick=()=>run(async()=>{
-    if(current.boxes.length && !current.pending && !confirm('跳过会丢弃当前框选，继续吗？')) return;
-    ignored.add(current.productId);lastResult='已跳过 SPU '+current.productId+'，可按 SPU 重新查找';await next();
-  });
-  // 后台只消费点击保存时的快照，不引用下一款的画布。
-  const jobs=new Map(), problems=new Map();
-  let working=false, stage='', latest='', preview;
   function progress(msg) {
     stage=msg;
-    const active=jobs.keys().next().value;
-    $('background').textContent=active?'SPU '+active+' · '+stage+'　请勿刷新或关闭此页':latest;
-    $('problems').hidden=!problems.size;
-    $('issues').textContent='异常 '+problems.size+' 款';
+    $('background').textContent=activeId?'SPU '+activeId+' · '+stage+'　后台完成前请勿刷新':latest;
     $('launch').textContent='定制区域'+(jobs.size?' · 后台 '+jobs.size:'')+(problems.size?' · 异常 '+problems.size:'');
+    if(activeId) {const i=jobs.get(activeId); if(i?.source) {i.source.message=msg;update(i.source);}}
     controls();
   }
   function report() {
-    $('log').replaceChildren();
-    for(const [id,why] of problems) {
-      const line=document.createElement('div');
-      line.textContent='SPU '+id+' · '+why;
-      $('log').append(line);
-    }
+    $('problems').hidden=!problems.size; $('issues').textContent='异常 '+problems.size+' 款';$('log').replaceChildren();
+    for(const [id,msg] of problems) {const line=document.createElement('div');line.textContent='SPU '+id+' · '+msg;$('log').append(line);}
   }
-  async function lockedTask(id,work) {
-    if(!navigator.locks) return work();
-    return navigator.locks.request(key(id),{ifAvailable:true},lock=>{
-      check(lock,'其他标签页正在保存本款，请稍后核对'); return work();
+  function paint(item,view) {
+    const {canvas,container}=view, img=item.img;
+    canvas.hidden=!img;
+    if(!img) return;
+    const w=img.naturalWidth,h=img.naturalHeight;
+    if(canvas.width!==w) canvas.width=w;
+    if(canvas.height!==h) canvas.height=h;
+    const scale=Math.max(.02,Math.min((container.clientWidth-8)/w,(container.clientHeight-8)/h));
+    canvas.style.width=w*scale+'px';canvas.style.height=h*scale+'px';
+    const ctx=canvas.getContext('2d'),u=1/scale;
+    ctx.clearRect(0,0,w,h);ctx.drawImage(img,0,0);
+    const clash=overlaps(item.boxes);
+    item.boxes.forEach((b,i)=>{
+      const color=clash?'#bb371c':i===item.selected?'#0867cf':'#07806b';
+      ctx.strokeStyle=color;ctx.fillStyle=color+'20';ctx.lineWidth=2*u;
+      ctx.fillRect(b.x,b.y,b.width,b.height);ctx.strokeRect(b.x,b.y,b.width,b.height);
+      ctx.fillStyle=color;ctx.fillRect(b.x,b.y,20*u,20*u);ctx.fillStyle='white';ctx.font='bold '+12*u+'px sans-serif';ctx.fillText(i+1,b.x+5*u,b.y+14*u);
+      if(i===item.selected) for(const [x,y] of corners(b)) {ctx.fillStyle='white';ctx.fillRect(x-4*u,y-4*u,8*u,8*u);ctx.strokeRect(x-4*u,y-4*u,8*u,8*u);}
     });
   }
-  async function drain() {
-    if(working) return;
-    working=true;
-    try {
-      while(jobs.size) {
-        const [id,item]=jobs.entries().next().value;
+  const corners=b=>[[b.x,b.y],[b.x+b.width,b.y],[b.x,b.y+b.height],[b.x+b.width,b.y+b.height]];
+  const clamp=(n,max)=>Math.max(0,Math.min(max,n));
+  function remember(item,before) {item.undo.push(before);if(item.undo.length>50)item.undo.shift();}
+  function refreshItem(item) {for(const view of item.views) paint(item,view);update(item);controls();}
+  function editor(item,container) {
+    const canvas=document.createElement('canvas');canvas.tabIndex=0;canvas.setAttribute('aria-label','SPU '+item.productId+' 框选');container.append(canvas);
+    const view={canvas,container,observer:new ResizeObserver(()=>paint(item,view))};item.views.add(view);view.observer.observe(container);
+    const point=e=>{const r=canvas.getBoundingClientRect();return [clamp(Math.round((e.clientX-r.left)*canvas.width/r.width),canvas.width),clamp(Math.round((e.clientY-r.top)*canvas.height/r.height),canvas.height)];};
+    canvas.onpointerdown=e=>{
+      if(!editable(item) || e.button!==0 || !item.img) return;
+      const [x,y]=point(e),before=item.boxes.slice(),tol=9*canvas.width/canvas.getBoundingClientRect().width;
+      let corner=-1;
+      item.selected=item.boxes.findIndex(b=>{corner=corners(b).findIndex(([a,c])=>Math.hypot(a-x,c-y)<=tol);return corner>=0;});
+      if(item.selected<0)item.selected=item.boxes.findIndex(b=>x>=b.x && x<=b.x+b.width && y>=b.y && y<=b.y+b.height);
+      if(item.selected<0 && item.boxes.length>=10){item.message='最多 10 个区域';update(item);return;}
+      const original=item.boxes[item.selected],anchor=corner>=0?corners(original)[3-corner]:[x,y];
+      if(!original) item.selected=item.boxes.push({x,y,width:0,height:0})-1;
+      item.drag={pointer:e.pointerId,canvas,before,anchor,move:corner<0 && original};
+      canvas.setPointerCapture(e.pointerId);canvas.focus();refreshItem(item);
+    };
+    canvas.onpointermove=e=>{
+      const d=item.drag;if(!d || d.canvas!==canvas || d.pointer!==e.pointerId)return;
+      const [x,y]=point(e),[a,c]=d.anchor,b=d.move;
+      item.boxes[item.selected]=b?{...b,x:clamp(b.x+x-a,canvas.width-b.width),y:clamp(b.y+y-c,canvas.height-b.height)}:
+        {x:Math.min(a,x),y:Math.min(c,y),width:Math.abs(x-a),height:Math.abs(y-c)};
+      for(const v of item.views)paint(item,v);
+    };
+    function end(e,cancel) {
+      const d=item.drag;if(!d || d.canvas!==canvas || d.pointer!==e.pointerId)return;
+      if(!cancel)canvas.onpointermove(e);
+      const b=item.boxes[item.selected];
+      if(cancel || !b.width || !b.height)item.boxes=d.before;
+      else if(JSON.stringify(d.before)!==JSON.stringify(item.boxes))remember(item,d.before);
+      item.selected=Math.min(item.selected,item.boxes.length-1);item.drag=null;item.message='';refreshItem(item);
+    }
+    canvas.onpointerup=e=>end(e,false);canvas.onpointercancel=canvas.onlostpointercapture=e=>end(e,true);
+    canvas.onkeydown=e=>{
+      e.stopPropagation();if(e.isComposing)return;
+      if(e.key==='Enter'){e.preventDefault();if(!e.repeat)save(item);}
+      if((e.metaKey || e.ctrlKey) && e.key.toLowerCase()==='z'){e.preventDefault();undo(item);}
+      if(['Backspace','Delete'].includes(e.key)){e.preventDefault();remove(item);}
+    };
+    paint(item,view);return view;
+  }
+  function undo(item) {if(!editable(item)||!item.undo.length)return;item.boxes=item.undo.pop();item.selected=item.boxes.length-1;item.message='';refreshItem(item);}
+  function remove(item) {if(!editable(item)||item.selected<0)return;remember(item,item.boxes.slice());item.boxes.splice(item.selected,1);item.selected=item.boxes.length-1;item.message='';refreshItem(item);}
+  function tools(item,node) {
+    node.innerHTML='<div class="boxes"></div><div class="row tools"><select aria-label="选择背景图"></select><button data-action="undo">撤销</button><button data-action="remove">删框</button><button data-action="zoom">放大</button><span class="spacer"></span><button data-action="save" class="primary">提交</button><button data-action="retry" hidden>重试读取</button><button data-action="verify" hidden>复查绑定</button></div>';
+    const select=node.querySelector('select');
+    if(node===$('zoom-tools'))node.querySelector('[data-action=zoom]').hidden=true;
+    select.onchange=()=>changeImage(item,+select.value);
+    node.querySelector('[data-action=undo]').onclick=()=>undo(item);node.querySelector('[data-action=remove]').onclick=()=>remove(item);
+    node.querySelector('[data-action=zoom]').onclick=()=>enlarge(item);node.querySelector('[data-action=save]').onclick=()=>save(item);
+    node.querySelector('[data-action=retry]').onclick=()=>{item.stage='loading';item.message='';prepare(item);update(item);};
+    node.querySelector('[data-action=verify]').onclick=()=>recheck(item);
+    item.toolsets.add(node);populateImages(item,node);
+  }
+  function populateImages(item,node) {
+    const select=node.querySelector('select');select.replaceChildren();
+    (item.images || []).forEach((_,i)=>{const option=document.createElement('option');option.value=i;option.textContent='图 '+(i+1);select.append(option);});select.value=item.index;
+  }
+  function update(item) {
+    if(!item.card)return;
+    item.card.dataset.stage=item.stage;
+    const clash=overlaps(item.boxes);
+    item.note.textContent=item.message || (item.stage==='ready'?(clash?'框重叠或相接，请调整':'可框选 · 全部 '+item.skus.length+' 个 SKU'):item.stage==='loading'?'正在读取背景图…':'');
+    item.note.classList.toggle('bad',['error','check'].includes(item.stage)||clash);
+    item.empty.hidden=!!item.img;item.empty.textContent=item.message || '正在准备白底图…';
+    for(const node of item.toolsets) {
+      node.querySelector('.boxes').textContent='区域 '+item.boxes.length+(item.img?' · '+item.img.naturalWidth+' × '+item.img.naturalHeight:'');
+      node.querySelector('select').disabled=!editable(item);node.querySelector('select').value=item.index;
+      node.querySelector('[data-action=undo]').disabled=!editable(item)||!item.undo.length;
+      node.querySelector('[data-action=remove]').disabled=!editable(item)||item.selected<0;
+      node.querySelector('[data-action=zoom]').disabled=!item.img || !!item.drag;
+      const saveBtn=node.querySelector('[data-action=save]');saveBtn.disabled=!editable(item)||!item.boxes.length||clash||jobs.size>=8||shop()!==mall;
+      saveBtn.textContent=item.stage==='queued'?'后台保存中':item.stage==='done'?'已核实':'提交';
+      node.querySelector('[data-action=retry]').hidden=item.stage!=='error'||!!pending(item.productId);
+      node.querySelector('[data-action=verify]').hidden=item.stage!=='check';
+    }
+  }
+  function addCard(row) {
+    const item={row,productId:+row.productId,boxes:[],undo:[],selected:-1,index:1,stage:'loading',message:'',views:new Set(),toolsets:new Set(),skus:[]};
+    cards.set(item.productId,item);
+    const card=document.createElement('section');card.className='card';card.dataset.id=item.productId;
+    card.innerHTML='<div class="title"></div><div class="name"></div><div class="note"></div><div class="stage"><div class="empty"></div></div><div class="card-tools"></div>';
+    item.card=card;item.note=card.querySelector('.note');item.empty=card.querySelector('.empty');
+    card.querySelector('.title').textContent='SPU '+item.productId;card.querySelector('.name').textContent=[row.extCode,row.productName].filter(Boolean).join(' · ');card.querySelector('.name').title=card.querySelector('.name').textContent;
+    $('grid').append(card);editor(item,card.querySelector('.stage'));tools(item,card.querySelector('.card-tools'));update(item);prepare(item);return item;
+  }
+  function prepare(item) {if(!item.preparing){item.preparing=true;prepQueue.push(item);void pump();}}
+  async function pump() {
+    while(readers<3 && prepQueue.length) {
+      const item=prepQueue.shift();readers++;
+      void (async()=>{
         try {
-          await lockedTask(id,()=>submit(item));
-          completed++; latest='SPU '+id+' · 全部尺码的定制区域已核实';
-        } catch(e) {
-          const entry=pending(id);
-          const hint=entry?entry.phase+'待核对，输入 SPU 查找复查':'未提交模板，输入 SPU 重新查找';
-          problems.set(id,hint+' · '+e.message);report();
-          latest='SPU '+id+' · '+hint;
-        } finally {
-          jobs.delete(id);progress('排队中');
+          guard();const entry=pending(item.productId);
+          if(entry){item.stage='check';item.message=entry.phase+'待核对，请点复查绑定';return;}
+          const data=await inspect(item.row);guard();
+          if(data.skus.some(s=>attached(s).length)){item.stage='skipped';item.message='已有区域绑定，已跳过';ignored.add(item.productId);return;}
+          Object.assign(item,data);item.index=1;
+          for(const node of item.toolsets)populateImages(item,node);
+          check(item.images[1],'没有第 2 张图，请选择其他图片');
+          item.img=await loadImage(item.images[1]);guard();item.stage='ready';item.message='';
+        }catch(e){item.stage=item.images?'ready':'error';item.message=e.message;}
+        finally {item.preparing=false;readers--;refreshItem(item);void pump();}
+      })();
+    }
+  }
+  async function changeImage(item,index) {
+    if(!editable(item))return;
+    if(item.boxes.length && !confirm('换图会清空这款的框选，继续吗？')){update(item);return;}
+    item.stage='loading';item.message='正在读取图 '+(index+1);update(item);
+    try {guard();const img=await loadImage(item.images[index]);guard();item.img=img;item.index=index;item.boxes=[];item.undo=[];item.selected=-1;item.stage='ready';item.message='';}
+    catch(e){item.stage='ready';item.message=e.message;}
+    refreshItem(item);
+  }
+  function closeZoom() {
+    if(zoomItem){for(const v of zoomItem.views)if(v.container===$('zoom-stage')){v.observer.disconnect();zoomItem.views.delete(v);}zoomItem.toolsets.delete($('zoom-tools'));}
+    zoomItem=null;$('zoom-stage').replaceChildren();$('zoom-tools').replaceChildren();
+  }
+  function enlarge(item) {if(!item.img||item.drag)return;if(zoom.open)zoom.close();closeZoom();zoomItem=item;$('zoom-title').textContent='SPU '+item.productId+' · 放大框选';zoom.showModal();editor(item,$('zoom-stage'));tools(item,$('zoom-tools'));update(item);}
+  zoom.onclose=closeZoom;zoom.oncancel=e=>{if(zoomItem?.drag)e.preventDefault();};$('zoom-close').onclick=()=>zoom.close();
+  function fill() {if(!panel.open)return;for(const [id,row] of queue){if(cards.size>=6)break;queue.delete(id);if(!jobs.has(id))addCard(row);}controls();}
+  function discard(item) {for(const v of item.views)v.observer.disconnect();cards.delete(item.productId);item.card.remove();}
+  function nextGroup() {
+    if(Array.from(cards.values()).some(i=>i.drag))return;
+    if(Array.from(cards.values()).some(i=>i.stage==='ready'&&i.boxes.length)&&!confirm('下一组会丢弃尚未提交的框选，继续吗？'))return;
+    if(zoom.open)zoom.close();
+    for(const item of Array.from(cards.values())){ignored.add(item.productId);discard(item);}
+    fill();
+  }
+  async function scan(mode) {
+    if(scanning)return;
+    const exact=mode==='find',value=$('spu').value.trim();
+    if(exact&&!validId(value)){status('请输入有效 SPU ID',true);return;}
+    scanning=true;stopped=false;controls();let seen=0,total=0,pages=0;
+    try {
+      do {
+        guard();const result=await list(pages+1,exact?+value:null);guard();pages++;seen+=result.pageItems.length;total=result.total;
+        if(mode==='all')check(Number.isSafeInteger(total)&&total>=0,'商品总数不明，扫描已停止');
+        if(exact) {
+          const rows=result.pageItems.filter(r=>+r.productId===+value);
+          check(rows.length===1,rows.length?'多个 SKC，请在平台核对':'暂未查到，请稍后重查');
+          check(!jobs.has(+value),'该款正在后台保存');
+          const existing=cards.get(+value);
+          if(existing){existing.card.scrollIntoView({block:'nearest'});status('该款已在面板');return;}
+          const why=reason(rows[0]);check(!why||pending(+value),why+'，已跳过');
+          if(cards.size>=6){const free=Array.from(cards.values()).find(i=>!i.drag && (['done','skipped','error','check'].includes(i.stage)||(i.stage==='ready'&&!i.boxes.length)));check(free,'当前 6 款都有未保存内容，请先提交或切到下一组');discard(free);}
+          ignored.delete(+value);queue.delete(+value);addCard(rows[0]);status('已定位 SPU '+value);return;
         }
-      }
-    } finally { working=false; }
+        for(const row of result.pageItems) {const id=+row.productId;if(!validId(id)||cards.has(id)||jobs.has(id)||ignored.has(id)||queue.has(id))continue;if(reason(row)&&!pending(id))continue;queue.set(id,row);}
+        $('range').textContent='已扫描 '+pages+' 页 · '+seen+' / '+(total??'未知')+' 条';fill();
+        if(mode!=='all'||stopped||result.pageItems.length<50||seen>=total)break;
+      }while(pages<200);
+      const incomplete=Number.isFinite(total)&&seen<total;
+      status(stopped?'已停止扫描，已加载的款仍可框选':mode==='all'&&incomplete?(pages>=200?'未扫描完，已到 200 页 / 10000 条上限，请按 SPU 查找':'未扫描完，平台提前返回空页或不足一页，请重新扫描'):mode==='all'?'跨页扫描完成':'最新商品已刷新',mode==='all'&&incomplete&&!stopped);
+    }catch(e){status(e.message+'，扫描已停止',true);}
+    finally{scanning=false;controls();}
   }
-  window.addEventListener('beforeunload',e=>{
-    if(jobs.size) {e.preventDefault(); e.returnValue='';}
-  });
-  function enqueue() {
-    const id=current.productId;
-    check(!jobs.has(id) && !pending(id),'该款正在处理或待核对');
-    check(jobs.size<8,'后台已有 8 款，请稍后再保存');
-    jobs.set(id,{...current,boxes:current.boxes.map(b=>({...b}))});
-    ignored.add(id);problems.delete(id);report();lastResult='';
-    progress(stage || '排队中');
-    const moving=next();
-    void drain();
-    return moving;
+  function stopPolling(){clearInterval(timer);timer=null;}
+  function poll(){stopPolling();timer=setInterval(()=>{if(panel.open&&!document.hidden&&!scanning&&shop()===mall)void scan('latest');},30000);}
+  $('all').onclick=()=>scan('all');$('refresh').onclick=()=>scan('latest');$('find').onclick=()=>scan('find');$('stop').onclick=()=>{stopped=true;status('当前页返回后停止扫描');};$('next').onclick=nextGroup;
+  async function lockedTask(id,work) {if(!navigator.locks)return work();return navigator.locks.request(key(id),{ifAvailable:true},lock=>{check(lock,'其他标签页正在保存本款，请稍后核对');return work();});}
+  async function drain() {
+    if(working)return;working=true;
+    try {while(jobs.size){const [id,item]=jobs.entries().next().value;activeId=id;
+      try{await lockedTask(id,()=>submit(item));completed++;item.source.stage='done';item.source.message='全部尺码区域已核实';latest='SPU '+id+' · 已核实';}
+      catch(e){const entry=pending(id),hint=entry?entry.phase+'待核对，点复查绑定':'未提交模板，可重试读取';item.source.stage=entry?'check':'error';item.source.message=hint+' · '+e.message;problems.set(id,item.source.message);report();latest='SPU '+id+' · '+hint;}
+      finally{jobs.delete(id);activeId=null;update(item.source);progress('排队中');}
+    }}finally{working=false;activeId=null;}
   }
-  async function recheck() {
-    const {productId:id,pending:entry}=current;
-    await lockedTask(id,async()=>{
-      check(!jobs.has(id),'仍在后台处理');
-      await verify(id,entry);
-      guard();localStorage.removeItem(key(id));
-    });
-    completed++; ignored.add(id);problems.delete(id); report();progress(stage);
-    lastResult='SPU '+id+' 区域绑定已核实'; await next();
+  function save(item) {
+    try{guard();check(editable(item)&&item.img&&item.boxes.length&&!overlaps(item.boxes),'请检查图片和框选区域');check(jobs.size<8,'后台已排队 8 款，请稍候');check(!jobs.has(item.productId)&&!pending(item.productId),'该款正在保存或待核对');
+      jobs.set(item.productId,{...item,boxes:item.boxes.map(b=>({...b})),source:item});item.stage='queued';item.message='已入队，可继续框选其他款';ignored.add(item.productId);problems.delete(item.productId);report();progress(stage||'排队中');void drain();
+    }catch(e){item.message=e.message;update(item);}
   }
-  $('save').onclick=()=>run(enqueue); $('verify').onclick=()=>run(recheck);
-  panel.onkeydown=e=>{
-    e.stopPropagation();
-    if(e.isComposing) return;
-    if(e.key==='Enter') {
-      if(e.repeat) {e.preventDefault();return;}
-      if(e.target===$('spu')) {e.preventDefault();$('find').click();}
-      else if(e.target===canvas) {e.preventDefault();$('save').click();}
-    } else if(e.target===canvas) {
-      if((e.metaKey || e.ctrlKey) && e.key.toLowerCase()==='z') {e.preventDefault();$('undo').click();}
-      if(['Delete','Backspace'].includes(e.key)) {e.preventDefault();$('remove').click();}
-    }
-  };
-  panel.oncancel=e=>{if(busy || finding || drag) e.preventDefault()};
-  panel.onclose=stopPolling; $('close').onclick=()=>panel.close();
-  $('launch').onclick=()=>{
-    if(!validId(mall)) mall=shop();
-    $('shop').textContent='v'+version+'　店铺 '+(mall || '未识别');
-    panel.showModal();resize();
-    scan('refresh');
-  };
-  function syncPage() {
-    $('launch').hidden=!onList();
-    if(panel.open && (!onList() || shop()!==mall)) {
-      stopPolling(); status('店铺或页面已变化，请刷新商品列表',true);
-      if(!onList() && !busy) panel.close();
-    }
+  async function recheck(item) {
+    if(item.stage!=='check')return;item.stage='loading';item.message='正在复查绑定';update(item);
+    try{const entry=pending(item.productId);check(entry,'没有待核对记录');await lockedTask(item.productId,()=>verify(item.productId,entry));guard();localStorage.removeItem(key(item.productId));completed++;item.stage='done';item.message='绑定复查通过';problems.delete(item.productId);report();}
+    catch(e){item.stage='check';item.message=e.message;}
+    controls();
   }
-  syncPage(); setInterval(syncPage,1000);
+  window.addEventListener('beforeunload',e=>{if(jobs.size){e.preventDefault();e.returnValue='';}});
+  panel.oncancel=e=>{if(Array.from(cards.values()).some(i=>i.drag))e.preventDefault();};
+  panel.onclose=()=>{stopped=true;stopPolling();};$('close').onclick=()=>panel.close();
+  $('launch').onclick=()=>{if(!validId(mall))mall=shop();$('shop').textContent='v'+version+'　店铺 '+(mall||'未识别');panel.showModal();fill();poll();void scan('all');};
+  $('spu').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('find').click();}};
+  function syncPage() {$('launch').hidden=!onList();if(panel.open&&(!onList()||shop()!==mall)){stopped=true;stopPolling();status('店铺或页面已变化，请刷新商品列表',true);controls();}}
+  syncPage();setInterval(syncPage,1000);
 })();
