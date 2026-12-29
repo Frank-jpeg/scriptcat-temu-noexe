@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         TEMU 批量设置定制区域
 // @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
-// @version      1.1.0
-// @description  商品列表逐款框选图片定制区域，默认第 2 张轮播图，后台保存并将每个尺码库存补到 6000。
+// @version      1.1.1
+// @description  商品列表逐款框选图片定制区域，默认第 2 张轮播图，后台保存并核对所有尺码的区域绑定，不修改库存。
 // @match        https://agentseller.temu.com/goods/*
 // @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-custom-region.user.js
 // @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-custom-region.user.js
@@ -21,7 +21,7 @@
   const shop = () => localStorage.getItem('agentseller-mall-info-id');
   const onList = () => /^\/goods\/list\/?$/.test(location.pathname);
   const bindingPath = 'product/customization/template/';
-  const version = typeof GM_info === 'undefined' ? '1.1.0' : GM_info.script.version;
+  const version = typeof GM_info === 'undefined' ? '1.1.1' : GM_info.script.version;
   let mall, current, busy = false, scanning = false, finding = false, pageNo = 0, timer, completed = 0;
   const queue = new Map(), ignored = new Set();
   const check = (ok, msg) => { if (!ok) throw new Error(msg); };
@@ -98,49 +98,6 @@
     guard();
     check(validId(entry.templateId) && entry.ids===ids(skus) && skus.every(s=>attached(s).length===1 && String(attached(s)[0])===String(entry.templateId)), '尚未确认全部尺码绑定，请到平台核对，勿重复保存');
   }
-  const target=6000;
-  const stockPath='/darwin-mms/api/kiana/foredawn/sales/stock/updateMmsProductSalesStock';
-  async function stockPlan(id,entry) {
-    const rows=(await list(1,id)).pageItems;
-    guard();
-    const row=rows[0];
-    check(rows.length===1 && +row.productId===id && +row.productSkcId===entry.skc &&
-      +row.removeStatus!==1 && +row.productPersonalization?.personalizationSwitch===1 && !row.productSemiManaged,
-      '全托商品或 SKC 状态变化，请核对库存');
-    const skus=row.productSkuSummaries;
-    check(Array.isArray(skus) && ids(skus)===entry.ids,'尺码有变化，请核对库存');
-    const changes=[];
-    for(const sku of skus) {
-      const n=sku.virtualStock;
-      check(Number.isSafeInteger(n) && n>=0,'库存不明，请在平台核对');
-      if(n>=target) continue;
-      check(+sku.virtualStockLimitType!==1 && !sku.stockLockDetailList?.some(x=>+x.lockType===1),
-        'SKU '+sku.productSkuId+' 限制增加库存，请在平台核对');
-      changes.push({productSkuId:sku.productSkuId,currentStockAvailable:n,virtualStockDiff:target-n});
-    }
-    return changes;
-  }
-  async function confirmStock(id,entry) {
-    for(const wait of [0,800,1800]) {
-      if(wait) await new Promise(resolve=>setTimeout(resolve,wait));
-      if(!(await stockPlan(id,entry)).length) return;
-    }
-    throw new Error('未确认全部尺码达到 6000，请到平台核对库存，勿重复增加');
-  }
-  async function fillStock(id,entry) {
-    entry.phase='区域已绑定，查询库存';record(id,entry); progress(entry.phase);
-    const changes=await stockPlan(id,entry);
-    if(changes.length) {
-      entry.phase='区域已绑定，库存提交';record(id,entry); progress(entry.phase);
-      const reply=await post(stockPath,{productId:id,skcVirtualStockChangeDTOList:[{
-        productSkcId:entry.skc,stockUpdateSource:1,skuVirtualStockChangeList:changes
-      }]},'补库存');
-      check(reply.success===true,'库存回执异常');
-      progress('回读库存');await confirmStock(id,entry);
-    }
-    guard();localStorage.removeItem(key(id));
-  }
-
   function imageURL(value) {
     const url = new URL(value);
     check(url.protocol==='https:' && /(^|\.)kwcdn\.com$/.test(url.hostname),'非预期商品图片地址');
@@ -214,7 +171,7 @@
     await api(bindingPath+'edit',{productId,editSkuCustomizationTmplList},entry.phase);
     progress('正在回读绑定结果…');
     await verify(productId,entry);
-    await fillStock(productId,entry);
+    localStorage.removeItem(key(productId));
   }
   ui.innerHTML = `
     <style>
@@ -248,7 +205,7 @@
     <dialog id="panel" aria-label="批量设置定制区域">
       <header><b>批量设置定制区域</b><small id="shop"></small><span class="spacer"></span><span id="stats"></span><button id="close">收起</button></header>
       <nav><button id="refresh">刷新最新 50 款</button><button id="older">再查 50 款</button><input id="spu" placeholder="输入 SPU ID" inputmode="numeric"><button id="find">查找</button><span id="range"></span></nav>
-      <div id="tasks"><b>每个尺码补至 6000　</b><span id="background">保存后可继续框选下一款</span>
+      <div id="tasks"><b>仅设置定制区域　</b><span id="background">保存后可继续框选下一款</span>
         <details id="problems" hidden><summary id="issues"></summary><div id="log"></div></details></div>
       <main><div id="stage"><div id="empty">暂无待处理商品</div><canvas id="canvas" tabindex="0" hidden></canvas></div>
       <aside><div id="identity"></div><div id="name" class="muted"></div><div id="specs"></div>
@@ -257,7 +214,7 @@
         <div class="muted">拖动框选头部，双人画两个框。拖框移动，拖角缩放，两个框之间留空隙。</div>
         <div id="regions"></div><div class="row"><button id="undo">撤销</button><button id="remove">删除选中</button><button id="clear">清空</button></div>
       </aside></main>
-      <footer><div role="status" id="status"></div><button id="verify" hidden>复查结果</button><button id="skip">跳过</button><button id="save" class="primary">保存并下一款　Enter</button></footer>
+      <footer><div role="status" id="status"></div><button id="verify" hidden>复查绑定</button><button id="skip">跳过</button><button id="save" class="primary">保存并下一款　Enter</button></footer>
     </dialog>`;
   document.body.appendChild(host);
   const panel=$('panel'), canvas=$('canvas'), ctx=canvas.getContext('2d');
@@ -394,7 +351,7 @@
   }
   function waitForCheck(entry,msg='') {
     current.pending=entry;
-    const note=entry.templateId?'模板 '+entry.templateId+'，点复查结果':'请在平台核对，勿重复提交';
+    const note=entry.templateId?'模板 '+entry.templateId+'，点复查绑定':'请在平台核对，勿重复提交';
     status([msg,entry.phase+'待核对',note].filter(Boolean).join(' · '),true);
     if(canvas.hidden) $('empty').textContent='此款有待核对记录，已拦截重复提交';
   }
@@ -540,7 +497,7 @@
         const [id,item]=jobs.entries().next().value;
         try {
           await lockedTask(id,()=>submit(item));
-          completed++; latest='SPU '+id+' · 区域已绑定，全部尺码库存已达 6000';
+          completed++; latest='SPU '+id+' · 全部尺码的定制区域已核实';
         } catch(e) {
           const entry=pending(id);
           const hint=entry?entry.phase+'待核对，输入 SPU 查找复查':'未提交模板，输入 SPU 重新查找';
@@ -571,11 +528,10 @@
     await lockedTask(id,async()=>{
       check(!jobs.has(id),'仍在后台处理');
       await verify(id,entry);
-      if(entry.skc) await confirmStock(id,entry);
       guard();localStorage.removeItem(key(id));
     });
     completed++; ignored.add(id);problems.delete(id); report();progress(stage);
-    lastResult='SPU '+id+' 复查通过'; await next();
+    lastResult='SPU '+id+' 区域绑定已核实'; await next();
   }
   $('save').onclick=()=>run(enqueue); $('verify').onclick=()=>run(recheck);
   panel.onkeydown=e=>{

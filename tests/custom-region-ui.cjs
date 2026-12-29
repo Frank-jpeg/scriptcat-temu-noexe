@@ -12,7 +12,7 @@ async function scenario(browser,mode) {
   const page = await browser.newPage({serviceWorkers:'block',viewport:{width:1150,height:800}});
   page.setDefaultTimeout(4200);
   const errors=[],added=[],edits=[],lookups=[],mask=[],assigned=new Map();
-  const writes=[],stocks=new Map();
+  const writes=[];
   let changed=false,more=false,release;
   const gate=new Promise(resolve=>release=resolve);
   page.on('pageerror',err=>errors.push(err.message));
@@ -41,7 +41,7 @@ async function scenario(browser,mode) {
       if(mode==='slowFind' && data.productIds?.[0]===5) await gate;
       if(data.productIds) rows=rows.filter(r=>data.productIds.includes(r.productId));
       for(const row of rows) {
-        const amounts=stocks.get(row.productId) || (mode==='enough'?[6000,7000,6000]:[0,5000,6000]);
+        const amounts=mode==='zero'?[0,0,0]:[0,5000,6000];
         row.productSkuSummaries.forEach((s,i)=>{
           s.virtualStock=mode==='unknown' && i===0?null:amounts[i];
           if(mode==='locked' && i===1) s.stockLockDetailList=[{lockType:1}];
@@ -73,13 +73,8 @@ async function scenario(browser,mode) {
       if(mode==='lostEdit')return route.abort();
       return ok({});
     }
-    if(p==='/darwin-mms/api/kiana/foredawn/sales/stock/updateMmsProductSalesStock') {
-      writes.push(data);
-      if(!assigned.has(id)) errors.push('未绑定就写库存');
-      if(mode==='denied') return route.fulfill({json:{success:false,errorMsg:'库存受限'}});
-      if(mode!=='stale') stocks.set(id,[6000,6000,6000]);
-      if(mode==='lostStock') return route.abort();
-      return ok({});
+    if(p.includes('/sales/stock/')) {
+      writes.push(p);return route.abort();
     }
     errors.push('unexpected '+p);return route.abort();
   });
@@ -122,9 +117,8 @@ async function scenario(browser,mode) {
       await el('identity').filter({hasText:'SPU 5'}).waitFor();await el('canvas').waitFor();
       assert.equal(await el('regions button').count(),0);
       await done(1);
-      assert.deepEqual(writes,[{productId:4,skcVirtualStockChangeDTOList:[{productSkcId:804,stockUpdateSource:1,
-        skuVirtualStockChangeList:[{productSkuId:71,currentStockAvailable:0,virtualStockDiff:6000},
-          {productSkuId:72,currentStockAvailable:5000,virtualStockDiff:1000}]}]}]);
+      assert.match(await el('background').innerText(),/定制区域已核实/);
+      assert.equal(await page.evaluate(()=>localStorage.getItem('temu_custom_region_v1:321:4')),null);
       assert.equal(added.length,1);assert.equal(added[0].templateType,3);
       const surface=added[0].surfaces[0];assert.equal(surface.baseImage.imageUrl,cdn+'4-2.png');
       assert.equal(surface.maskImage.imageUrl,cdn+'mask.png');assert.equal(surface.regions.length,2);
@@ -151,21 +145,24 @@ async function scenario(browser,mode) {
       await el('save').click();await el('stats').filter({hasText:'后台 2'}).waitFor();
       assert.equal(added.length,0);assert.equal(writes.length,0);
       release();await done(2);
-      assert.deepEqual(writes.map(w=>w.productId),[4,5]);
+      assert.deepEqual(edits.map(w=>w.productId),[4,5]);
       assert.deepEqual(added.map(a=>a.surfaces[0].baseImage.imageUrl),[cdn+'4-2.png',cdn+'5-2.png']);
       assert(Math.abs(added[0].surfaces[0].regions[0].position.x-120)<3);
       assert(Math.abs(added[1].surfaces[0].regions[0].position.x-660)<3);
-    } else if(mode==='enough') {
-      await el('save').click();await done(1);assert.equal(writes.length,0);
-    } else if(['unknown','locked','denied','stale'].includes(mode)) {
-      await el('save').click();await issue();assert.equal(writes.length,['unknown','locked'].includes(mode)?0:1);
-      assert.match(await el('log').textContent(),/库存/);
-      assert.match(await el('stats').innerText(),/已核实 0/);
-    } else if(['lostEdit','lostAdd','lostStock'].includes(mode)) {
+    } else if(['zero','unknown','locked'].includes(mode)) {
+      await el('save').click();await done(1);assert.equal(edits.length,1);
+    } else if(mode==='legacy') {
+      assigned.set(4,104);
+      await page.evaluate(()=>localStorage.setItem('temu_custom_region_v1:321:4',JSON.stringify({
+        skc:804,ids:'71,72,73',templateId:104,phase:'区域已绑定，库存提交'
+      })));
+      await open();await el('verify').click();await done(1);
+      assert.equal(added.length+edits.length,0);
+      assert.equal(await page.evaluate(()=>localStorage.getItem('temu_custom_region_v1:321:4')),null);
+    } else if(['lostEdit','lostAdd'].includes(mode)) {
       await el('save').click();await issue();assert(await el('save').isDisabled());
       await open();await el('verify').waitFor();await el('verify').click();
-      if(mode==='lostStock') { await done(1);assert.equal(writes.length,1); }
-      else if(mode==='lostEdit') {await el('status').filter({hasText:'未确认全部尺码达到'}).waitFor();assert.equal(writes.length,0);}
+      if(mode==='lostEdit') await done(1);
       else {await el('status').filter({hasText:'尚未确认'}).waitFor();assert(await el('save').isDisabled())}
       assert.equal(added.length,1);assert.equal(edits.length,mode==='lostAdd'?0:1);
     } else if(mode==='missing') {
@@ -176,12 +173,13 @@ async function scenario(browser,mode) {
       if(mode==='shop') await page.evaluate(()=>localStorage.setItem('agentseller-mall-info-id','999'));
       await el('save').click();if(mode==='shop') await el('status.bad').waitFor();else await issue();assert.equal(mask.length+added.length+edits.length,0);
     }
+    assert.deepEqual(writes,[],'定制脚本不得请求库存接口');
     assert.deepEqual(errors,[]); console.log('通过',mode);
   } catch(e) { console.error(mode,errors,await el('panel').innerText());throw e; }
   finally { await page.close(); }
 }
 (async()=>{
   const browser=await chromium.launch({channel:'chrome',headless:true});
-  try {for(const mode of ['normal','pipeline','enough','unknown','locked','denied','stale','lostStock','slowFind','missing','bound','changed','shop','lostAdd','lostEdit']) await scenario(browser,mode);}
+  try {for(const mode of ['normal','pipeline','zero','unknown','locked','legacy','slowFind','missing','bound','changed','shop','lostAdd','lostEdit']) await scenario(browser,mode);}
   finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});
