@@ -6,6 +6,10 @@ TEMU ScriptCat 自改版脚本，去掉本地下载器依赖，并支持 GitHub 
 
 ## 安装地址
 
+- TEMU 批量设置定制区域 v1.0.0（独立安装） https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-custom-region.user.js
+  - 在[商品列表](https://agentseller.temu.com/goods/list)右侧点「定制区域」。面板打开且页面可见时每 30 秒检查最新 50 条，可查更早的商品或输入 SPU。查询独立于网页筛选，刷新队列保留当前框选，刷新网页会清空未提交内容。
+  - 确认当前 SPU 和第 2 张轮播图，点缩略图可换图。拖动框选头部，双人画两个不相接的框。拖框移动，拖角缩放，选中画布后按 ⌘Z 或 Ctrl+Z 撤销。每个框都要求买家上传图片。
+  - 在画布上按 Enter 或点「保存并下一款」会实际创建模板并绑定该款全部尺码。只处理单 SKC 定制款，已有绑定跳过。回读所有 SKU 一致后才计入已核实。遇到待核对先点「复查绑定」，仍未确认请到平台核实，切勿重复提交。离线回归用已安装 Playwright 和 Chrome 的环境运行 `node tests/custom-region-ui.cjs`。
 - 1 提交核价: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-life-1-price.user.js
 - 2 开通JIT: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-life-2-jit.user.js
 - 3 增加库存: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-life-3-stock.user.js
