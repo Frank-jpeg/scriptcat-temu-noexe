@@ -6,10 +6,10 @@ TEMU ScriptCat 自改版脚本，去掉本地下载器依赖，并支持 GitHub 
 
 ## 安装地址
 
-- TEMU 批量设置定制区域 v1.2.0（独立安装） https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-custom-region.user.js
-  - 在[商品列表](https://agentseller.temu.com/goods/list)右侧点「定制区域」，同屏显示 6 款。打开面板自动跨页扫描全部商品，每页 50 条，先展示已经读取的款，扫描继续补充队列。可停止扫描，面板打开且页面可见时每 30 秒检查最新 50 条。查询独立于网页筛选，刷新列表保留各款框选。最多扫描 200 页 / 10000 条，未覆盖的数据明确提示，可按 SPU 查找。
+- TEMU 批量设置定制区域 v1.2.1（独立安装） https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-custom-region.user.js
+  - 在[商品列表](https://agentseller.temu.com/goods/list)右侧点「定制区域」，接近全屏显示 2 款，左右并排，放大白底图。打开面板自动跨页扫描全部商品，每页 50 条，先展示已经读取的款，扫描继续补充队列。可停止扫描，面板打开且页面可见时每 30 秒检查最新 50 条。查询独立于网页筛选，刷新列表保留各款框选。最多扫描 200 页 / 10000 条，未覆盖的数据明确提示，可按 SPU 查找。
   - 每款独立框选、撤销、选图和保存，点「放大」可精细调整，返回多款后保留框选。默认第 2 张轮播图，单人一个框，双人两个不相接的框。拖框移动，拖角缩放，画布内按 ⌘Z / Ctrl+Z 撤销、Enter 提交该款。每个框都要求买家上传图片。
-  - 每款有独立「提交」按钮，画完一款就提交，继续画另一款。后台最多 8 款，逐款上传、绑定全部尺码并核对定制区域，其他卡片同时可画框。点「下一组 6 款」查看后续商品，未提交框选需确认丢弃。只处理本次保存的全托单 SKC 定制款，已绑定旧款跳过，不修改库存。一款失败不会阻塞其他款，失败卡片可复查绑定或重试读取。
+  - 每款有独立「提交」按钮，画完一款就提交，继续画另一款。后台最多 8 款，逐款上传、绑定全部尺码并核对定制区域，其他卡片同时可画框。点「下一组 2 款」查看后续商品，未提交框选需确认丢弃。只处理本次保存的全托单 SKC 定制款，已绑定旧款跳过，不修改库存。一款失败不会阻塞其他款，失败卡片可复查绑定或重试读取。
   - 面板可收起。后台数量归零前请勿刷新、切店、离开或关闭商品列表，未执行的队列仅保存在该页面。展开「异常」查看 SPU 和原因，输入 SPU 查找后点「复查绑定」只核对定制区域，旧版待核对记录也不会触发补库存。离线回归用已安装 Playwright 和 Chrome 的环境运行 `node tests/custom-region-ui.cjs`。
 - 1 提交核价: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-life-1-price.user.js
 - 2 开通JIT: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-life-2-jit.user.js
