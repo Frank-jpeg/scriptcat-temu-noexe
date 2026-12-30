@@ -4,7 +4,7 @@
 // @description  提交核价（自改版，无需下载器EXE，带可视化配置、接口日志和业务明细）
 // @author       TonyTonyYang
 // @match        https://agentseller.temu.com/newon/product-select*
-// @version      2026.1219.6
+// @version      2026.1219.7
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_registerMenuCommand
@@ -15,7 +15,7 @@
 
 const NOEXE_STORAGE_KEY = "goldabcd_noexe_config_v1";
 const NOEXE_STORAGE_BACKUP_KEY = "goldabcd_noexe_config_v1_local_backup";
-const NOEXE_UI_VERSION = "2026.1219.6";
+const NOEXE_UI_VERSION = "2026.1219.7";
 const NOEXE_DEFAULT_CONFIG = {
     "version": 1,
     "malls": [],
@@ -3503,7 +3503,7 @@ function noExeOpenLogPanel() {
         return;
     }
     noExeUiContext.root.querySelector(".noexe-log-mask").hidden = false;
-    noExeRenderLogPanel();
+    noExeRenderLogPanel({ preserveScroll: false });
 }
 
 function noExeCloseLogPanel() {
@@ -3651,6 +3651,7 @@ function noExeGroupReadableEntries(entries) {
         if (prev && prev.groupKey === key && Math.abs(prev.entry.time - entry.time) <= 120000) {
             prev.count += 1;
             prev.oldestTime = entry.time;
+            prev.oldestSeq = entry.seq;
             return;
         }
         groups.push({
@@ -3658,7 +3659,8 @@ function noExeGroupReadableEntries(entries) {
             entry: entry,
             summary: summary,
             count: 1,
-            oldestTime: entry.time
+            oldestTime: entry.time,
+            oldestSeq: entry.seq
         });
     });
     return groups;
@@ -3822,7 +3824,59 @@ function noExeRenderLogSearchBar() {
     `;
 }
 
-function noExeRenderLogPanel() {
+function noExeCaptureLogView(content, preserveScroll) {
+    const body = content.querySelector(".noexe-body");
+    const input = content.querySelector("[data-log-input='search']");
+    const view = {
+        scrollTop: preserveScroll && body ? body.scrollTop : 0,
+        openKeys: preserveScroll ? Array.from(content.querySelectorAll(".noexe-log-item")).filter(function(item) {
+            return item.querySelector("details[open]");
+        }).map(function(item) { return item.dataset.logKey; }) : [],
+        searchFocused: Boolean(input && content.getRootNode().activeElement === input),
+        selectionStart: input && input.selectionStart,
+        selectionEnd: input && input.selectionEnd,
+        selectionDirection: input && input.selectionDirection
+    };
+    if (view.scrollTop > 0 && body) {
+        const top = body.getBoundingClientRect().top;
+        const anchor = Array.from(body.querySelectorAll(".noexe-log-item")).find(function(item) {
+            const rect = item.getBoundingClientRect();
+            return rect.bottom > top && rect.top < top + body.clientHeight;
+        });
+        if (anchor) {
+            view.anchorKey = anchor.dataset.logKey;
+            view.anchorOffset = anchor.getBoundingClientRect().top - top;
+        }
+    }
+    return view;
+}
+
+function noExeRestoreLogView(content, view) {
+    const items = Array.from(content.querySelectorAll(".noexe-log-item"));
+    items.forEach(function(item) {
+        const details = item.querySelector("details");
+        if (details && view.openKeys.indexOf(item.dataset.logKey) >= 0) details.open = true;
+    });
+    if (view.searchFocused) {
+        const input = content.querySelector("[data-log-input='search']");
+        if (input) {
+            input.focus({ preventScroll: true });
+            if (typeof view.selectionStart === "number") {
+                input.setSelectionRange(view.selectionStart, view.selectionEnd, view.selectionDirection);
+            }
+        }
+    }
+    const body = content.querySelector(".noexe-body");
+    if (!body) return;
+    body.scrollTop = view.scrollTop;
+    const anchor = view.anchorKey && items.find(function(item) { return item.dataset.logKey === view.anchorKey; });
+    if (anchor) {
+        // 新日志插到前面或合并次数变化时，保留原记录在视口中的位置。
+        body.scrollTop += anchor.getBoundingClientRect().top - body.getBoundingClientRect().top - view.anchorOffset;
+    }
+}
+
+function noExeRenderLogPanel(options) {
     if (!noExeUiContext) return;
     const baseEntries = noExeGetFilteredLogEntries({ applyViewMode: false });
     const visibleEntries = noExeGetFilteredLogEntries({ applyViewMode: true });
@@ -3842,6 +3896,7 @@ function noExeRenderLogPanel() {
         : `当前展示 ${renderedGroups.length} 组（${visibleEntries.length} 条）${hiddenRoutineCount ? `，已折叠 ${hiddenRoutineCount} 条常规查询请求` : ""}`;
     const content = noExeUiContext.root.querySelector(".noexe-log-content");
     if (!content) return;
+    const view = noExeCaptureLogView(content, !options || options.preserveScroll !== false);
 
     content.innerHTML = `
         <div class="noexe-head">
@@ -3880,6 +3935,7 @@ function noExeRenderLogPanel() {
             <button class="noexe-btn secondary" type="button" data-log-action="close">关闭</button>
         </div>
     `;
+    noExeRestoreLogView(content, view);
 }
 
 function noExeRenderStat(label, value, extraClass, subText) {
@@ -3904,7 +3960,7 @@ function noExeRenderLogGroup(group) {
     const repeatBadge = group.count > 1 ? `<span class="noexe-tag repeat">连续 ${escapeNoExe(group.count)} 次</span>` : "";
 
     return `
-        <div class="noexe-log-item ${escapeNoExeAttr(tag.cardCls)}">
+        <div class="noexe-log-item ${escapeNoExeAttr(tag.cardCls)}" data-log-key="${escapeNoExeAttr(group.oldestSeq || entry.seq)}">
             <div class="noexe-log-head">
                 <div class="noexe-log-badges">
                     <span class="noexe-tag ${escapeNoExeAttr(tag.cls)}">${escapeNoExe(tag.label)}</span>
@@ -3930,7 +3986,7 @@ function noExeHandleLogClick(event) {
     const viewButton = event.target.closest("[data-log-view]");
     if (viewButton) {
         noExeLogState.viewMode = viewButton.dataset.logView || "readable";
-        noExeRenderLogPanel();
+        noExeRenderLogPanel({ preserveScroll: false });
         return;
     }
 
@@ -3938,7 +3994,7 @@ function noExeHandleLogClick(event) {
     if (filterButton) {
         const nextFilter = filterButton.dataset.logFilter || "all";
         noExeLogState.filter = (nextFilter !== "all" && noExeLogState.filter === nextFilter) ? "all" : nextFilter;
-        noExeRenderLogPanel();
+        noExeRenderLogPanel({ preserveScroll: false });
         return;
     }
 
@@ -3948,7 +4004,7 @@ function noExeHandleLogClick(event) {
     if (action === "close") return noExeCloseLogPanel();
     if (action === "clear-search") {
         noExeLogState.searchText = "";
-        noExeRenderLogPanel();
+        noExeRenderLogPanel({ preserveScroll: false });
         return;
     }
     if (action === "copy") {
@@ -3960,21 +4016,15 @@ function noExeHandleLogClick(event) {
         noExeLogState.active = {};
         noExeLogState.entries = [];
         noExeUpdateLogBadge();
-        noExeRenderLogPanel();
+        noExeRenderLogPanel({ preserveScroll: false });
     }
 }
 
 function noExeHandleLogInput(event) {
     const input = event.target.closest("[data-log-input='search']");
     if (!input) return;
-    const pos = input.selectionStart;
     noExeLogState.searchText = input.value || "";
-    noExeRenderLogPanel();
-    const nextInput = noExeUiContext && noExeUiContext.root && noExeUiContext.root.querySelector("[data-log-input='search']");
-    if (nextInput) {
-        nextInput.focus();
-        if (typeof pos === "number") nextInput.setSelectionRange(pos, pos);
-    }
+    noExeRenderLogPanel({ preserveScroll: false });
 }
 
 function noExeBuildLogText() {
