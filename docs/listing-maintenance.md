@@ -6,14 +6,14 @@
 
 Mac 维护目录为仓库同级的 `../yang-base/`。由 v1.7.22 可读模块恢复，修改前重建与原发行文件逐字节一致，基线备份为同级的 `yang-base-1.7.22-backup.zip`。Mac 使用 `build.py` 注入版本并组装模块，再运行 `bundle.py` 检查并输出。表格文件读取与图片匹配在 `files.js`，模板采集入口在 `capture.js`，队列在 `listing-queue.js`，面板初始化和定时刷新在 `panel.js`。Windows 工程未随本次同步，后续构建须先对齐 v1.7.24，防止旧工程覆盖队列和定制设置。
 
-发行仓库只保存安装产物、版本副本和回归测试。原 Windows 维护机源码在 `G:\workbuddy工作目录\2026-12-04-15-50-31\temu\yang-base`。缺少该目录时不能按本链重建；不要直接编辑打包文件、上层旧原型或 `upstream/` 原版。源码目录不随发行仓库推送，修改前按项目要求备份到 `D:\临时备份`。
+发行仓库只保存安装产物、版本副本和回归测试。原 Windows 维护机源码在 `G:\workbuddy工作目录\2026-12-04-15-50-31\temu\yang-base`；Mac 使用上方同级源码目录。缺少当前机器对应源码目录时不能按本链重建；不要直接编辑打包文件、上层旧原型或 `upstream/` 原版。源码目录不随发行仓库推送，修改前先备份；`D:\临时备份` 是 Windows 维护机的备份约定，Mac 使用本机可用目录。
 
 | 修改内容 | 源码位置 |
 |---|---|
-| 模板采集、查询转提交、条码与尺码表、草稿回读 | `template-model.js`；采集入口在 `build.py`，编辑页按钮在 `template-ui.js` |
+| 模板采集、查询转提交、条码与尺码表、草稿回读 | `template-model.js`；采集入口在 `capture.js`，编辑页按钮在 `template-ui.js` |
 | 查重、双款调度、图片核验、草稿与正式提交 | `main-run.js` |
-| 图片匹配、JPEG/MD5 与上传 | `build.py` 的 `resolveImageFile` / `computeFileInfo`；`local-adapter.js` 的 `storeImage` |
-| 浮层、图序价格、合规声明设置、进度 | `wizard-ui.js` |
+| 图片匹配、JPEG/MD5 与上传 | `files.js` 的 `resolveImageFile` / `computeFileInfo`；`local-adapter.js` 的 `storeImage` |
+| 浮层、图序价格、自动携带合规声明、进度 | `wizard-ui.js` |
 | 续跑账本、本次结果、CSV 与时间 | `resume-ledger.js` |
 
 ## 模板与提交字段
@@ -49,7 +49,7 @@ Mac 维护目录为仓库同级的 `../yang-base/`。由 v1.7.22 可读模块恢
 
 `runRows` 记录本轮决定，持久记录保留历史完成状态。面板和 CSV 先显示本次成功、失败或跳过，累计成功单列；不为显示跳过覆盖旧成功。CSV 的 `draftSavedAt`、`publishedAt` 是脚本确认对应成功的时间，缺失不猜填。人工标记、导出时间和跳过时间不能冒充成功时间。
 
-上传记录使用独立店铺键 `yangLocal:<mallId>:listing:uploadLog`，保留最近 30 次。开始、结束更新同一个记录，结果取本轮 `runRows`，不把历史成功当本次成功。记录包含表格名、所选图片顶层目录名、操作、开始／结束时间及结果，可在进度区查看和下载 TXT；刷新恢复。目录输入只能提供 `webkitRelativePath`，不含盘符和完整路径。日志保存异常单独提示，不改变商品账本或提交结果。
+上传记录使用独立店铺键 `yangLocal:<mallId>:listing:uploadLog`，保留最新 30 次。开始、结束更新同一个记录，结果取本轮 `runRows`，不把历史成功当本次成功。记录包含表格名、所选图片顶层目录名、操作、开始／结束时间及结果，可在进度区查看和下载 TXT；刷新恢复。目录输入只能提供 `webkitRelativePath`，不含盘符和完整路径。日志保存异常单独提示，不改变商品账本或提交结果。
 
 ## 常见错误定位
 

@@ -1,6 +1,6 @@
 # 佳同跨境插件 `fetch` 冲突与 XHR 改造 / 回滚记录
 
-XHR 改造基线核对于 2026-12-19，现役版本清单同步于 2026-12-29。
+XHR 改造基线核对于 2026-12-19，现役版本清单同步于 2026-12-30。
 
 ## 1. 冲突原因
 
@@ -30,7 +30,7 @@ XHR 改造基线核对于 2026-12-19，现役版本清单同步于 2026-12-29。
 | `批量报名流量增长.user.js` | `4.0.0` | `2e43f46` | `c7f58e8`（`versions/批量报名流量增长.3.6.0.user.js`） | `api()` 保留 `xhrPost`；新增规格底价与非服饰每日单 SKU 保护，见 [流量增长 SKU 底价](flow-growth-sku-floor.md) |
 | `商品上架全托版自改版.user.js` | `1.7.24` | `v1.7.15` 起 | 见 [构建交接](listing-maintenance.md) | 查重 `skc/pageQuery` 走 XHR |
 | `temu-auto-activity-enroll.user.js` | `1.0.1` | `dba487a` | 初始版本即用 XHR | `postTemuXhr` 同源 XHR，详见 [营销活动自动报名](auto-activity-enroll.md) |
-| `temu-longterm-price-threshold.user.js` | `1.0.2` | `48908c8` | `versions/temu-longterm-price-threshold.0.3.1.user.js` | SKU 底价与面板重构，原两个接口/提交协议保留，请求改同源 XHR；1.0.2 允许目标价高于底价的同价商品达标，具体拒绝回执仍独立处理，见 [长期提效 SKU 底价](longterm-sku-floor.md) |
+| `temu-longterm-price-threshold.user.js` | `1.0.2` | `48908c8` | `versions/temu-longterm-price-threshold.0.3.1.user.js` | 原列表/确认协议保留，同源 XHR；按 SKU 目标价严格高于底价判断，具体回执独立处理，见 [长期提效 SKU 底价](longterm-sku-floor.md) |
 
 ### 回滚操作模板（以单个生命周期脚本为例）
 
@@ -46,7 +46,7 @@ node --test tests/lifecycle-xhr.test.cjs
 
 仅回退生命周期 1 的 XHR 而不丢 `2026.1219.1..6` 的 UI 改动时，应运行 `git show ddd9193 -- temu-life-1-price.user.js` 对照只还原请求函数，然后提高 `@version` 和 `NOEXE_UI_VERSION`。
 
-## 4. 尚未改造的潜在风险脚本（截至 2026-12-29）
+## 4. 尚未改造的潜在风险脚本（截至 2026-12-30）
 
 以下脚本同时使用了 `@grant GM_*` 和裸 `fetch(...)`；在装有佳同跨境插件的浏览器里若出现 `Illegal invocation` 或接口异常，按同一方案改用同源 `XMLHttpRequest` 即可：
 

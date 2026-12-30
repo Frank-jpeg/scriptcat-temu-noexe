@@ -4,6 +4,8 @@ TEMU ScriptCat 自改版脚本，去掉本地下载器依赖，并支持 GitHub 
 
 当前仓库：`Frank-jpeg/scriptcat-temu-noexe`
 
+使用、接口、维护与验证的完整入口见 [文档目录](docs/README.md)。
+
 ## 安装地址
 
 - TEMU 批量设置定制区域 v1.2.3（独立安装） https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-custom-region.user.js
@@ -29,17 +31,21 @@ TEMU ScriptCat 自改版脚本，去掉本地下载器依赖，并支持 GitHub 
 - 商品主图视频批量更新: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%BB%E5%9B%BE%E8%A7%86%E9%A2%91%E6%89%B9%E9%87%8F%E6%9B%B4%E6%96%B0.user.js
 - Temu 销售管理备货计算: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/Temu%E9%94%80%E5%94%AE%E7%AE%A1%E7%90%86%E5%A4%87%E8%B4%A7%E8%AE%A1%E7%AE%97.user.js
 - 商品上架全托版自改版: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
-  - 说明文档：[商品上架全托版自改版-说明.md](%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88-%E8%AF%B4%E6%98%8E.md)（模板与配图、草稿核验、重复跳过和 CSV 时间怎么看）；[构建与维护](docs/listing-maintenance.md)。当前 v1.7.24 支持继承定制开关和工艺，自动核对保留了工艺的旧模板，定制商品提交后回读验证。支持上传中添加下一批，只需选择表格和图片文件夹。正式任务入队时确认，按顺序自动接续。同批最多 2 款 × 每款 6 图，商品写请求逐款执行；正式上架自动带商品合规声明，不展示设置或勾选框；按店铺记住草稿／正式上架选择，刷新不自动运行，上架与失败重跑仍须确认；进度区保存最近 30 次表格、图片目录名、操作时间与结果，可下载 TXT。
+  - 说明文档：[商品上架全托版自改版-说明.md](%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88-%E8%AF%B4%E6%98%8E.md)（模板与配图、草稿核验、重复跳过和 CSV 时间怎么看）；[构建与维护](docs/listing-maintenance.md)。当前 v1.7.24 支持继承定制开关和工艺，自动核对保留了工艺的旧模板，定制商品提交后回读验证。支持上传中添加下一批，只需选择表格和图片文件夹。正式任务入队时确认，按顺序自动接续。同批最多 2 款 × 每款 6 图，商品写请求逐款执行；正式上架自动带商品合规声明，不展示设置或勾选框；按店铺记住草稿／正式上架选择，刷新不自动运行，上架与失败重跑仍须确认；进度区保存最新 30 次表格、图片目录名、操作时间与结果，可下载 TXT。
 
 以后修改脚本时提高 `@version` 并推送到 GitHub，ScriptCat 的“检查更新”即可更新。
 
-长期提效 `v1.0.0` 已重构为按 SKU 规格设置底价：每个 SKU 的长期目标价和存在的活动目标价都必须**严格高于底价（等于不提效）**，任一 SKU 未配规则或未达标就整 SPU 跳过。新面板提供规格提取、规则表/批量导入、按店保存、预览、串行提交、实时明细/搜索/CSV 导出和历史回执；正式执行重新扫描并确认，不复用旧预览。回执不明只复查不重发，刷新不自动运行。使用及回归见[长期提效 SKU 底价](docs/longterm-sku-floor.md)。
+## 规格底价脚本
 
-长期提效 `v1.0.2` 修复当前价等于目标价时被错误跳过的问题：平台目标价高于所配 SKU 底价即达标，不用当前价与目标价的关系推断能否提效。仅针对具体商品已有的“当前供价已无需调整”明确零成功回执保留跳过；原回执不删除，其他错误或结果不明仍待核对，不重复提交。
+长期提效、流量增长、营销活动报名是三个独立脚本，分别安装，规则与回执不互相覆盖。按 SKU 规格填写本店底价后，先扫描预览，再确认提交。
 
-流量增长批量报名 4.0.0 与长期提效 1.0.2 是两个独立脚本，请分别安装。增长脚本在流量增长页显示自己的悬浮入口，提效脚本在长期提效页运行；两者均按 SKU 规格底价检查，配置与回执按店独立保存。
+| 脚本 | 当前版本 / 比较价格 | 提交范围与边界 |
+|---|---|---|
+| [长期提效](docs/longterm-sku-floor.md) | `1.0.2`；长期目标价及存在的活动目标价均 `> 底价` | 全部 SKU 达标才提交整 SPU；同当前价仍可达标，具体明确拒绝回执单独处理 |
+| [流量增长](docs/flow-growth-sku-floor.md) | `4.0.0`；降价后价及活动价均 `> 底价` | 非服饰每 SPU 每天一个 SKU、每 SKU 最多三次；默认选第一个达标项，提交前可改选，不自动连报 |
+| [活动报名](docs/auto-activity-enroll.md) | `1.0.1`；有效活动价默认 `>= 底价`，可选严格 `>` | 任一 SKU 未达标 / 未配规则就整 SPU 跳过；服饰按 SKC 最高底价校验，默认不报清仓 |
 
-流量增长 `v4.0.0` 改为规格底价规则表 / 批量导入，降价后和活动价都必须严格高于底价，未配规则不提交。非服饰同 SPU 每天只操作一个 SKU，默认选第一个达标项、提交前可手动改选，每 SKU 最多三次；刷新不清除今日绑定和回执。预览后确认、提交前重新判价，串行批次；回执不明停止并只读复查，不重发。说明及回归见 [流量增长 SKU 底价](docs/flow-growth-sku-floor.md)。
+长期提效与流量增长的初始规则为空，旧统一底价不会自动套入规格规则。流量增长先扫描，再提取规格、填底价并保存；当日次数只覆盖本脚本的写前记录，其他插件或手工操作仍受平台校验。两者回执不明只复查，不自动重发。
 
 `商品主图视频批量更新` v1.5.1 运行在 TEMU 图片/视频更新任务页。先在网页选择“全部”和所需商品分类，点击网页“查询”；脚本沿用该次查询的分类、状态、货号、语言等条件及每页条数，不再无条件扫描全店。上传一次视频后，每页检查完成立即提交该页缺视频的商品，再读取下一页。默认实际更新，“仅预览，不提交”为可选项、默认关闭；“同时补详情视频”默认关闭，开启后也只补详情空项。已有视频即使质量不佳也不会替换。
 
@@ -54,10 +60,20 @@ TEMU ScriptCat 自改版脚本，去掉本地下载器依赖，并支持 GitHub 
 Windows 维护目录：`G:\temu脚本`；macOS：`/Users/mini/Desktop/codex项目/TEMU 脚本`。
 Windows 使用 HTTPS + `gh` 凭据，macOS 可使用已配置的 SSH。按当前机器验证连接，不复用另一台机器的密钥假设。
 
+Mac / zsh：
+
+```bash
+find . -name '*.user.js' -print0 | xargs -0 -n1 node --check
+node --test tests/price-rule.test.cjs tests/lifecycle-xhr.test.cjs tests/batch-reject.test.cjs tests/auto-reject.test.cjs tests/category-area.test.cjs tests/category-names.test.cjs tests/qualification.test.cjs tests/activity-enroll.test.cjs tests/longterm-threshold.test.cjs tests/flow-growth.test.cjs
+git push origin HEAD:main
+```
+
+Windows / PowerShell：
+
 ```powershell
-git -c 'credential.helper=!gh auth git-credential' push origin HEAD:main
 Get-ChildItem -Recurse -Filter '*.user.js' | ForEach-Object { node --check $_.FullName }
-node --test tests/price-rule.test.cjs tests/lifecycle-xhr.test.cjs tests/batch-reject.test.cjs tests/auto-reject.test.cjs tests/category-area.test.cjs tests/category-names.test.cjs tests/qualification.test.cjs tests/activity-enroll.test.cjs
+node --test tests/price-rule.test.cjs tests/lifecycle-xhr.test.cjs tests/batch-reject.test.cjs tests/auto-reject.test.cjs tests/category-area.test.cjs tests/category-names.test.cjs tests/qualification.test.cjs tests/activity-enroll.test.cjs tests/longterm-threshold.test.cjs tests/flow-growth.test.cjs
+git -c 'credential.helper=!gh auth git-credential' push origin HEAD:main
 ```
 
 发布新版时：
@@ -67,7 +83,9 @@ node --test tests/price-rule.test.cjs tests/lifecycle-xhr.test.cjs tests/batch-r
 3. 如果脚本内还有 `NOEXE_UI_VERSION`、`SCRIPT_VERSION` 或 `VERSION`，同步改成同一版号。
 4. 确认 `@updateURL` 和 `@downloadURL` 指向 `Frank-jpeg/scriptcat-temu-noexe`。
 5. 提交并推送到 `main`。
-6. 用新 raw 地址和旧 raw 地址各测试一次，确认旧地址仍能重定向到新仓库。
+6. 核对本地 `HEAD` 与远程 `main` 提交一致、安装入口版本正确、工作区干净。迁移或重命名安装地址时，再核对旧 raw 地址仍可重定向。
+
+Git 推送不会自动替换已打开页面中的脚本。ScriptCat / 油猴检查更新后刷新 TEMU 标签页，核对面板版本；本地规则和回执不通过 Git 跨浏览器同步。文档修改不改变脚本版本。UI 回归依赖与命令见 [测试环境](docs/README.md#测试环境)。
 
 如果重命名 `.user.js`，必须同步脚本头 `@updateURL` / `@downloadURL`、README 安装地址，并提醒已安装旧文件名的用户重装一次。
 
@@ -102,9 +120,9 @@ ScriptCat 靠比较 `@version` 大小决定是否更新。若把日期式改成�
 
 第 7、8 个 `2026.1001.1` 起，运行中刷新不再由脚本弹出“重新加载此网站”确认；刷新取消请求不会关闭已保存的开关，页面重新加载后 5 秒自动继续。第 7 个 `2026.1001.2`、第 8 个 `2026.1001.4` 起，纯扫描遇到 30 秒超时、网络中断或 HTTP 408/429/5xx 会显示“保持开启”，按原间隔再扫描（7、8 均为 6 小时），不使用失败扫描的旧清单。手动暂停、业务或认证错误、响应格式错误、写入失败及提交结果不明仍保存关闭。
 
-共享配置、统一可收起拖拽工具箱和“运行日志”面板只由 `temu-life-1-price.user.js` 创建。生命周期 2-9 只向页面发送日志事件，所以未安装或停用生命周期 1 时，其他脚本仍能运行，但看不到共享工具箱和日志面板。生命周期 1 `2026.1219.6` 起提供透明底可收起拖拽工具箱（自适应粉色按钮宽度、运行日志固定角标计数）、重做后的“修改配置”弹窗（避免拖拽框选误关）、核价过低提示黄色分级，以及 `1` 至 `9` 的独立日志筛选；日志只保存在当前页面内存中，刷新或关闭页面会清空。
+共享配置、可收起拖拽工具箱和运行日志只由生命周期 1 创建，2-9（含 5B）只发送日志事件。其他脚本可独立运行；停用生命周期 1 时没有共享面板。日志只保存在当前页面，刷新清空。自动更新日志保留阅读位置、已展开明细和搜索焦点；手动切换脚本、视图或搜索条件从顶部展示。
 
-生命周期 1 `2026.1219.7` 修复新日志更新时把阅读位置拉回顶部的问题：向下阅读时保留当前记录的位置、展开的技术明细和搜索焦点；停在顶部时仍显示最新日志，手动切换脚本、视图或搜索条件时从顶部展示。离线回归：`node tests/log-panel-ui.cjs`（需 Playwright 和 Chrome，拦截全部请求，不启动业务任务）。
+日志面板当前为 `2026.1219.7`；显示口径、维护入口和滚动回归见 [生命周期共享日志](docs/lifecycle-log-panel.md)。
 
 为兼容佳同跨境插件（其会改写页面 `window.fetch`），使用 `@grant GM_*` 的生命周期 1-6（含 5B）及流量增长脚本均已改为同源 `XMLHttpRequest`；完整改造清单、回滚基线与残余风险见 [佳同插件冲突与 XHR 改造](docs/jiatong-fetch-xhr.md)。
 
@@ -183,16 +201,7 @@ ScriptCat 靠比较 `@version` 大小决定是否更新。若把日期式改成�
 - `archive/合规中心-实拍图-自改版.user.js`（`@name` 已改为 `【已归档】合规中心-实拍图-自改版`）
 - `archive/temu实拍图直传自改版批量版.user.js`（`@name` 已改为 `【已归档】TEMU实拍图直传-自改版批量版`，说明见 [archive/TEMU实拍图直传-自改版批量版-说明.md](archive/TEMU%E5%AE%9E%E6%8B%8D%E5%9B%BE%E7%9B%B4%E4%BC%A0-%E8%87%AA%E6%94%B9%E7%89%88%E6%89%B9%E9%87%8F%E7%89%88-%E8%AF%B4%E6%98%8E.md)）
 
-以下为原 `archive/合规中心-实拍图-自改版.user.js` 说明（与生命周期 6 的自动模板流程分开）：该工具不依赖 `127.0.0.1:3000`，也不需要手写 JSON。
-
-打开 TEMU 实拍图页面后点左侧橙色“实拍图”抽屉按钮，选择图片来源，再在“目标SPU”里一行一个粘贴要提交的 SPU，最后点“提交这些SPU”。
-
-图片来源有两种：
-
-1. 模板SPU复刻：可保存多个命名模板。先填“模板名称”和“图片来源模板SPU”，点“保存模板”；使用时从“已保存模板”下拉选择，脚本读取该 SPU 已有实拍图 URL，再提交给目标 SPU。
-2. 自己上传图片：在脚本面板里选择正视图、侧视图、标签图或其他图，脚本先上传到 TEMU 图床，再提交给目标 SPU。
-
-大量 SPU 建议用面板里的“导入TXT/CSV”。TXT/CSV 一行一个 SPU；Excel 表格先另存为 CSV 再导入。脚本会按 50 个 SPU 一批查询商品，避免一次性把 5000 个 SPU 塞进单个接口请求。
+归档脚本只供历史参考，不作为日常自动实拍图入口；指定 SPU 手动补标签图的历史协议见上方归档说明。
 
 ## TEMU单店巡查脚本
 

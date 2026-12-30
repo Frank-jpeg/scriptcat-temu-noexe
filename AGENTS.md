@@ -8,6 +8,7 @@
 
 ## 发布规则
 
+- 用户已要求推送时，完成修改和验证后直接提交推送，再核对本地与远程提交一致，不重复请求确认。
 - 修改任意 `.user.js` 后，必须提高脚本头部 `@version`，否则 ScriptCat / 油猴可能不会更新。
 - 如果同一脚本内存在 `NOEXE_UI_VERSION`、`SCRIPT_VERSION` 或 `VERSION`，版本号要和 `@version` 同步。
 - 商品上架脚本的面板标题必须显示当前版本号，放在店铺名前，便于用户确认实际运行版本；从构建版本注入，不独立手写。
@@ -35,6 +36,7 @@
 ## 生命周期脚本边界
 
 - 共享配置、统一可收起拖拽工具箱（透明底、自适应按钮宽度）和运行日志面板只由 `temu-life-1-price.user.js` 创建；生命周期 2-9 只发送 `goldabcd-noexe-log-event`。修改工具箱、配置弹窗或日志面板/筛选项时改生命周期 1 并提高其版本，不要把整套面板复制回 2-9。
+- 共享日志自动新增或合并时保留阅读位置、展开明细和搜索焦点；主动改筛选可置顶。实现与回归见 [生命周期共享日志](docs/lifecycle-log-panel.md)。
 - 生命周期 5、5B、6 使用各自独立配置键，不能合并到生命周期 1-4 的 `goldabcd_noexe_config_v1`。
 - 凡使用 `@grant GM_*` 沙盒并请求 TEMU 同源接口的脚本（含生命周期 1-6 / 5B 及流量增长），不得改回裸 `fetch(...)`，须使用同源 `XMLHttpRequest`，避免佳同跨境插件改写 `window.fetch` 引发 `Illegal invocation`；改造清单、回滚基线与残余风险见 [佳同插件冲突与 XHR 改造](docs/jiatong-fetch-xhr.md)。
 - 生命周期 7 启用后每轮结束 6 小时自动循环，阈值用 `>=`；按店铺保存阈值、类型与启用状态，刷新恢复。不可夹带改标题。用户明确不需要与提交核价互斥；不要为此改动第 1 个的报价逻辑或调度。
@@ -61,13 +63,13 @@
 - `temu-longterm-price-threshold.user.js` 按 SKU 规格匹配底价，长期目标价和存在的活动目标价须严格 `> 底价`；等于不提效，任一 SKU 未配规则或未达标整 SPU 跳过，不删低价 SKU 后提交。沿用原列表/确认接口及完整 SKU、站点、目标价字段，使用同源 XHR。
 - `temu_longterm_sku_floor_v1:<mallId>` 独立按店保存规则，回执在其 `:receipts` 下按商品隔离；写前持久意图、Web Lock 和当前店校验保留。回执不明停止、只复查不重发，不自动剔除失败站点重试。正式执行重新扫描并确认，刷新不自动运行。
 - 扫描最多 200 页 / 10000 款，未覆盖明确提示；本次结果与历史回执分开，滚动和展开明细不随更新复位。说明及恢复见 [长期提效 SKU 底价](docs/longterm-sku-floor.md)，回归 `node --test tests/longterm-threshold.test.cjs`、`node tests/longterm-threshold-ui.cjs`（Playwright / Chrome，无登录且拦截全部请求）。
-- 不根据当前价与长期目标价的关系预判无需提效：两价相同仍按目标价严格高于 SKU 底价判断。仅具体商品的明确零成功、仅错误码 8 且全部消息为“当前供价已无需调整”的回执记跳过继续；旧误判按原回执纠正，不删回执、不重发，不把一款回执扩展到其他同价商品。混合错误、部分成功或未知仍待核对停止。
+- 不根据当前价与长期目标价的关系预判无需提效：两价相同仍按目标价严格高于 SKU 底价判断。仅具体商品的明确零成功、仅错误码 8 且全部消息为“当前供价已无需调整”的回执记跳过继续；按原回执恢复状态，保留原始回执、不重发，不把一款回执扩展到其他同价商品。混合错误、部分成功或未知仍待核对停止。
 
 ## 流量增长脚本边界
 
 - `批量报名流量增长.user.js` 按 `specList` 纯规格匹配 SKU 底价，降价后及活动价（沿用降价后减 1 分）都须严格 `> 底价`；未配规则不提交。不按当前价与目标价关系预判，不联动长期提效配置。
 - 非服饰同 SPU 每天只操作一个 SKU，默认只选官方顺序中第一个达标项，提交前可手动改选并取消同 SPU 原勾选；每 SKU 当日最多三次，不自动连报。写前保存按店的当日 SKU 绑定和请求次数，刷新、重新扫描、人工解除回执均不清除。服饰按真实 `isApparel` 及平台 SKC 单元提交。
-- 沿用原流量增长接口、原档位及完整提交字段；同源 XHR、按店 Web Lock、当前店校验、写前持久意图、提交前复查报价与每日额度保留。未知回执停止、只读复查不重发，仅新增增长记录可确认完成，不能仅凭供价等于目标判断成功。
+- 沿用原流量增长接口、原档位及完整提交字段；同源 XHR、按店 Web Lock、当前店校验、写前持久意图、提交前复查报价与每日额度保留。未知回执停止、只读复查不重发；新增增长记录、人民币供价等于本次目标且商品和 SKU 均无待处理才可确认完成。
 - 配置 `temu_flow_growth_sku_v1:<mallId>`、回执 `:receipts` 独立按店保存；扫描每页 50，最多 200 页 / 10000 款，未覆盖明确提示。用法及本地次数覆盖范围见 [流量增长 SKU 底价](docs/flow-growth-sku-floor.md)，回归 `node --test tests/flow-growth.test.cjs`、`node tests/flow-growth-ui.cjs`（无登录、拦截全部请求）。
 
 ## 检查命令
@@ -76,5 +78,5 @@
 # Windows PowerShell：Get-ChildItem -Recurse -Filter '*.user.js' | ForEach-Object { node --check $_.FullName }
 find . -name '*.user.js' -print0 | xargs -0 -n1 node --check
 rg -n 'jianpanlan0-svg/scriptcat-temu-noexe|@version|@updateURL|@downloadURL|NOEXE_UI_VERSION|SCRIPT_VERSION' .
-node --test tests/price-rule.test.cjs tests/lifecycle-xhr.test.cjs tests/batch-reject.test.cjs tests/auto-reject.test.cjs tests/category-area.test.cjs tests/category-names.test.cjs tests/qualification.test.cjs tests/activity-enroll.test.cjs
+node --test tests/price-rule.test.cjs tests/lifecycle-xhr.test.cjs tests/batch-reject.test.cjs tests/auto-reject.test.cjs tests/category-area.test.cjs tests/category-names.test.cjs tests/qualification.test.cjs tests/activity-enroll.test.cjs tests/longterm-threshold.test.cjs tests/flow-growth.test.cjs
 ```
