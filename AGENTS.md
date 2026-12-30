@@ -56,6 +56,12 @@
 - 价格型活动按 `suggestActivityPrice`（分转元），折扣型 `51/52/53` 按 `Math.floor(dailyPrice * suggestActivityDiscount / 100)` 校验并提交 `activityDiscount`，阶梯折上折按最低档价校验，`5/32` 须带 `sessionIds`；清仓 `27/127` 或名称含“清仓”默认双重拦截，仅显式 `allowClearance` 放行。
 - 同源请求用 `postTemuXhr`（`XMLHttpRequest`），不得改回裸 `fetch`；配置键 `temu_auto_activity_enroll_v1:<mallId>` 按店铺隔离。规则、接口与验证见 [营销活动自动报名](docs/auto-activity-enroll.md)，回归测试 `tests/activity-enroll.test.cjs`。
 
+## 长期提效脚本边界
+
+- `temu-longterm-price-threshold.user.js` 按 SKU 规格匹配底价，长期目标价和存在的活动目标价须严格 `> 底价`；等于不提效，任一 SKU 未配规则或未达标整 SPU 跳过，不删低价 SKU 后提交。沿用原列表/确认接口及完整 SKU、站点、目标价字段，使用同源 XHR。
+- `temu_longterm_sku_floor_v1:<mallId>` 独立按店保存规则，回执在其 `:receipts` 下按商品隔离；写前持久意图、Web Lock 和当前店校验保留。回执不明停止、只复查不重发，不自动剔除失败站点重试。正式执行重新扫描并确认，刷新不自动运行。
+- 扫描最多 200 页 / 10000 款，未覆盖明确提示；本次结果与历史回执分开，滚动和展开明细不随更新复位。说明及恢复见 [长期提效 SKU 底价](docs/longterm-sku-floor.md)，回归 `node --test tests/longterm-threshold.test.cjs`、`node tests/longterm-threshold-ui.cjs`（Playwright / Chrome，无登录且拦截全部请求）。
+
 ## 检查命令
 
 ```bash
