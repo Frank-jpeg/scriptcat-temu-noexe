@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Temu 商品流量视角-接口版长期提效阈值批处理
 // @namespace    local.temu.price-threshold.api
-// @version      1.0.0
+// @version      1.0.1
 // @description  按 SKU 规格底价核对长期及活动目标价，整款达标后串行提效；按店保存规则，支持预览、实时明细、导出及待核对恢复。
 // @match        https://agentseller.temu.com/main/adjust-price-manage/high-price*
 // @run-at       document-idle
@@ -16,7 +16,7 @@
 
 (function () {
   'use strict';
-  const SCRIPT_VERSION = '1.0.0';
+  const SCRIPT_VERSION = '1.0.1';
   const BOT_ID = 'temu-api-longterm-price-bot';
   const STORAGE_PREFIX = 'temu_longterm_sku_floor_v1:';
   const LIST_API = '/marvel-mms/us/api/kiana/direnjie/high/price/flow/reduce/queryFullHighPriceFlowReduceList';
@@ -145,6 +145,9 @@
         passed: !failures.length, reason: failures.join('；') || '高于底价' });
       if (failures.length) reasons.push('「' + (spec || 'SKU ' + sku.productSkuId) + '」' + failures.join('；'));
     }
+    if (!reasons.length && skuDetails.every(sku => sku.current <= sku.target && !sku.activity.length)) {
+      reasons.push('当前供价已无需调整：全部 SKU 当前价不高于长期目标价，且无活动目标价需处理');
+    }
     return { ok: !reasons.length, productId: product?.productId, productName: text(product?.productName) || '未命名商品',
       product, skuDetails, skuCount: skus.length, reason: reasons.join('；') || '全部 SKU 的长期及活动目标价均高于底价' };
   }
@@ -163,14 +166,50 @@
       })), pageSource: 4, bizType: 0,
     };
   }
+  function readProductError(error) {
+    const messages = [], codes = [];
+    function visit(value) {
+      if (!value || typeof value !== 'object') return;
+      if (Array.isArray(value)) { value.forEach(visit); return; }
+      for (const [name, item] of Object.entries(value)) {
+        if (name === 'errorCodeSiteIds' && item && typeof item === 'object' && !Array.isArray(item)) codes.push(...Object.keys(item));
+        if (name === 'errorMessages' || name === 'originalErrorMessages') {
+          if (Array.isArray(item)) messages.push(...item.filter(message => text(message)).map(text));
+          else if (text(item)) messages.push(text(item));
+        }
+        if (name === 'errorDescMap' && item && typeof item === 'object') messages.push(...Object.values(item).flat().filter(message => text(message)).map(text));
+        visit(item);
+      }
+    }
+    visit(error);
+    return { messages: [...new Set(messages)], codes: [...new Set(codes)] };
+  }
+  function isNoAdjustmentReceipt(response) {
+    const result = response?.result, errors = result?.priceConfirmProductErrors;
+    if (response?.success !== true || cents(result?.confirmSuccessProductCount) !== 0 || !Array.isArray(errors) || !errors.length) return false;
+    if (text(result.summaryErrorMsg) || (result.priceConfirmProductRetryList != null && (!Array.isArray(result.priceConfirmProductRetryList) || result.priceConfirmProductRetryList.length))) return false;
+    return errors.every(error => {
+      const { messages, codes } = readProductError(error);
+      return codes.length > 0 && codes.every(code => code === '8') && messages.length > 0
+        && messages.every(message => /^(当前供价已无需调整|Current price lower than target price)[。.!！]?$/i.test(message));
+    });
+  }
   function receiptResult(response) {
     if (!response || typeof response.success !== 'boolean') return { status: 'pending', reason: '回执格式不明，到后台核实；不自动重发' };
     if (!response.success) return { status: 'failed', reason: text(response.errorMsg) || '接口拒绝，错误码 ' + (response.errorCode ?? '未知') };
     const result = response.result, errors = result?.priceConfirmProductErrors;
-    if (errors != null && (!Array.isArray(errors) || errors.length)) return { status: 'pending', reason: '存在产品/站点错误，到后台核对是否部分生效；不自动重发' };
+    if (isNoAdjustmentReceipt(response)) return { status: 'skipped', reason: '平台明确返回“当前供价已无需调整”，成功数量为 0；本款跳过，继续处理其他商品' };
+    if (errors != null && (!Array.isArray(errors) || errors.length)) {
+      const messages = Array.isArray(errors) ? [...new Set(errors.flatMap(error => readProductError(error).messages))] : [];
+      return { status: 'pending', reason: '存在产品/站点错误' + (messages.length ? '：' + messages.slice(0, 3).join('；') : '') + '；到后台核对是否部分生效；不自动重发' };
+    }
     if (result?.confirmSuccessProductCount != null && cents(result.confirmSuccessProductCount) === 1) return { status: 'success', reason: '接口成功' + (result.batchId != null ? ' · 批次 ' + result.batchId : '') + '；最终状态请在后台核实' };
     if (result?.confirmSuccessProductCount != null && cents(result.confirmSuccessProductCount) === 0) return { status: 'failed', reason: '接口成功数量为 0，未确认提效' };
     return { status: 'pending', reason: '未返回明确的成功数量，到后台核实；不自动重发' };
+  }
+  function normalizeJournalEntry(entry) {
+    if (entry?.status === 'pending' && isNoAdjustmentReceipt(entry.response)) return { ...entry, ...receiptResult(entry.response) };
+    return entry;
   }
   function postTemuXhr(url, body, mallId, timeoutMs = 30000) {
     return new Promise((resolve, reject) => {
@@ -189,7 +228,7 @@
   }
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = { SCRIPT_VERSION, STORAGE_PREFIX, DEFAULT_CONFIG, LIST_API, CONFIRM_API, parseRulesText, rulesToText, sanitizeConfig,
-      extractSkuSpec, matchSkuFloorRule, getSkuRows, getSiteIdList, evaluateProduct, buildConfirmPayload, receiptResult, postTemuXhr, floorCents };
+      extractSkuSpec, matchSkuFloorRule, getSkuRows, getSiteIdList, evaluateProduct, buildConfirmPayload, receiptResult, normalizeJournalEntry, isNoAdjustmentReceipt, postTemuXhr, floorCents };
   }
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
   if (document.getElementById(BOT_ID)) return;
@@ -216,8 +255,9 @@
     const raw = localStorage.getItem(JOURNAL_KEY);
     if (!raw) { state.journal = {}; return; }
     const journal = JSON.parse(raw);
-    if (!journal || typeof journal !== 'object' || Array.isArray(journal) || Object.values(journal).some(item => !item || !['success','pending','failed'].includes(item.status))) throw new Error('回执记录损坏，请先检查浏览器存储，当前禁止提交');
-    state.journal = journal;
+    if (!journal || typeof journal !== 'object' || Array.isArray(journal) || Object.values(journal).some(item => !item || !['success','pending','failed','skipped'].includes(item.status))) throw new Error('回执记录损坏，请先检查浏览器存储，当前禁止提交');
+    // 依据保存的完整回执修正旧版误判，保留商品、目标和原始回执，不重发。
+    state.journal = Object.fromEntries(Object.entries(journal).map(([id, entry]) => [id, normalizeJournalEntry(entry)]));
   }
   async function loadConfig() {
     let raw = localStorage.getItem(CONFIG_KEY);
@@ -278,6 +318,7 @@
     const receipt = state.journal[String(row.productId)], fingerprint = JSON.stringify(buildConfirmPayload(row.product));
     if (receipt?.status === 'pending') return { ...row, status: 'pending', reason: '上次提交回执不明，先复查回执并到后台核实；不自动重发' };
     if (receipt?.status === 'success' && receipt.fingerprint === fingerprint) return { ...row, status: 'skipped', reason: '同一目标已获接口成功回执，本次不重复提交' };
+    if (receipt?.status === 'skipped' && receipt.fingerprint === fingerprint) return { ...row, status: 'skipped', reason: receipt.reason };
     return { ...row, status: row.ok ? 'ready' : 'skipped' };
   }
   async function scan(config) {

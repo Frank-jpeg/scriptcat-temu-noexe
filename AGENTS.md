@@ -61,6 +61,7 @@
 - `temu-longterm-price-threshold.user.js` 按 SKU 规格匹配底价，长期目标价和存在的活动目标价须严格 `> 底价`；等于不提效，任一 SKU 未配规则或未达标整 SPU 跳过，不删低价 SKU 后提交。沿用原列表/确认接口及完整 SKU、站点、目标价字段，使用同源 XHR。
 - `temu_longterm_sku_floor_v1:<mallId>` 独立按店保存规则，回执在其 `:receipts` 下按商品隔离；写前持久意图、Web Lock 和当前店校验保留。回执不明停止、只复查不重发，不自动剔除失败站点重试。正式执行重新扫描并确认，刷新不自动运行。
 - 扫描最多 200 页 / 10000 款，未覆盖明确提示；本次结果与历史回执分开，滚动和展开明细不随更新复位。说明及恢复见 [长期提效 SKU 底价](docs/longterm-sku-floor.md)，回归 `node --test tests/longterm-threshold.test.cjs`、`node tests/longterm-threshold-ui.cjs`（Playwright / Chrome，无登录且拦截全部请求）。
+- 全部 SKU 当前价不高于长期目标价且无活动目标价时整款跳过。明确零成功、仅错误码 8 且全部消息为“当前供价已无需调整”的回执记跳过继续；旧误判按原回执纠正，不删回执、不重发。混合错误、部分成功或未知仍待核对停止。
 
 ## 检查命令
 

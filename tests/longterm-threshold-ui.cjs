@@ -11,6 +11,11 @@ const fixtureRow = (id, target = 2501, spec = '24in/60cm') => ({ productId: id, 
     productSkuId: id * 10, skuSpec: spec, currentSupplierPrice: 3000, currentSupplierPriceCurrency: 'CNY',
     targetSupplierPrice: target, targetSupplierPriceCurrency: 'CNY' }] }] });
 const rules = [{ scope: '', sku: '24in/60cm', floorPrice: 25 }, { scope: '', sku: '18in/45cm', floorPrice: 17 }];
+const noAdjustmentReceipt = { success:true, result:{confirmSuccessProductCount:0,batchId:123,priceConfirmProductRetryList:null,priceConfirmProductErrors:[{
+  productId:101,errorCodeSiteIds:{8:[1,2]},productSkcIdErrorMap:{301:{productSkuError:[{
+    productSkuId:1010,errorMessages:['当前供价已无需调整'],originalErrorMessages:['Current price lower than target price'],errorCodeSiteIds:{8:[1,2]}
+  }]}}
+}]} };
 async function scenario(browser, mode) {
   const viewport = mode === 'compact' ? { width: 375, height: 400 } : { width: 1280, height: 768 };
   const context = await browser.newContext({ viewport, serviceWorkers: 'block', acceptDownloads: true });
@@ -21,7 +26,8 @@ async function scenario(browser, mode) {
   let products = [fixtureRow(101), fixtureRow(102, 2500), fixtureRow(103, 4000, '40in/100cm'), fixtureRow(104), fixtureRow(105)];
   Object.assign(products[3].productSkcList[0].productSkuList[0], { targetActivitySupplierPrice: 2400, targetActivitySupplierPriceCurrency: 'CNY' });
   delete products[4].productSkcList[0].productSkuList[0].currentSupplierPriceCurrency;
-  if (['serial','stop','lost','partial','failed','shop','lock','quota','reload','reloadPending','receipts'].includes(mode)) products = [101,102,103].map(id => fixtureRow(id));
+  if (['serial','stop','lost','partial','failed','shop','lock','quota','reload','reloadPending','receipts','noAdjust','noAdjustReply','oldNoAdjust'].includes(mode)) products = [101,102,103].map(id => fixtureRow(id));
+  if(mode==='noAdjust') products[0].productSkcList[0].productSkuList[0].currentSupplierPrice=2501;
   if (mode === 'extract') products = [fixtureRow(101), fixtureRow(102, 1800, '18in/45cm')];
   if (mode === 'pages' || mode === 'scroll') products = Array.from({ length: 85 }, (_, i) => fixtureRow(100+i));
   if (mode === 'logScroll') products = Array.from({ length: 40 }, (_, i) => fixtureRow(100+i));
@@ -56,6 +62,7 @@ async function scenario(browser, mode) {
       if (mode==='lost') return route.abort();
       if (mode==='partial') return route.fulfill({json:{success:true,result:{confirmSuccessProductCount:1,priceConfirmProductErrors:[{productId:101,errorCodeSiteIds:{42:[1]}}]}}});
       if (mode==='failed') return route.fulfill({json:{success:false,errorMsg:'模拟业务失败'}});
+      if(mode==='noAdjustReply' && body.confirmationList[0].productId===101) return route.fulfill({json:noAdjustmentReceipt});
       try { return await route.fulfill({json:{success:true,result:{confirmSuccessProductCount:1,priceConfirmProductErrors:[],batchId:123}}}); } catch(error) { if(mode!=='reloadPending') throw error; }
     }
     errors.push('unexpected request '+url.pathname); return route.abort();
@@ -100,6 +107,19 @@ async function scenario(browser, mode) {
       products=[]; await action('review').click(); await finished(); assert.match(await el('receipts').innerText(),/未见该款/);
       assert.equal(await page.evaluate(key=>JSON.parse(localStorage.getItem(key))[101].status,JOURNAL_KEY),'pending');
       await action('release').click(); await el('stage').filter({hasText:'已解除待核对'}).waitFor(); assert.equal(await page.evaluate(key=>JSON.parse(localStorage.getItem(key))[101]??null,JOURNAL_KEY),null);
+    } else if(['noAdjust','noAdjustReply','oldNoAdjust'].includes(mode)) {
+      if(mode==='oldNoAdjust') {
+        const fingerprint=JSON.stringify(require('../temu-longterm-price-threshold.user.js').buildConfirmPayload(products[0]));
+        await page.evaluate(({journalKey,response,fingerprint})=>localStorage.setItem(journalKey,JSON.stringify({101:{status:'pending',productId:101,productName:'测试抱枕 101',response,fingerprint,reason:'旧版误判',time:'2026-12-30'}})),{journalKey:JOURNAL_KEY,response:noAdjustmentReceipt,fingerprint});
+        await open(); await tab('receipts').click(); assert.match(await el('receipts').innerText(),/无需调整/); assert.equal(await el('receipts').locator('[data-action=release]').count(),0);
+      }
+      await action('submit').click(); await finished();
+      assert.equal(await el('count-pending').innerText(),'0'); assert.equal(await el('count-skipped').innerText(),'1'); assert.equal(await el('count-success').innerText(),'2');
+      assert.equal(writes.length,mode==='noAdjustReply'?3:2); assert.equal(maxInflight,1); assert.match(await el('stage').innerText(),/本轮提交完成/);
+      if(mode==='noAdjustReply'||mode==='oldNoAdjust') {
+        assert.equal(await page.evaluate(key=>JSON.parse(localStorage.getItem(key))[101].status,JOURNAL_KEY),'skipped');
+        await action('submit').click(); await finished(); assert.equal(writes.length,mode==='noAdjustReply'?3:2,'已明确跳过的目标不重发');
+      }
     } else if(mode==='isolation') {
       await page.evaluate(()=>localStorage.setItem('agentseller-mall-info-id','999')); await open();
       assert.equal(await host.locator('[data-rule-field=sku]').count(),0,'新店不继承其他店规则');
@@ -175,7 +195,7 @@ async function scenario(browser, mode) {
   } finally { release(); await context.close(); }
 }
 (async()=>{ const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH||(process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':undefined)});
-  try { for(const mode of process.argv.length>2?process.argv.slice(2):['mixed','import','extract','changed','cancel','serial','stop','lost','partial','failed','shop','lock','quota','reload','reloadPending','receipts','isolation','readStop','readFail','limit','pages','scroll','logScroll','compact']) await scenario(browser,mode); }
+  try { for(const mode of process.argv.length>2?process.argv.slice(2):['mixed','import','extract','changed','cancel','serial','stop','lost','partial','failed','noAdjust','noAdjustReply','oldNoAdjust','shop','lock','quota','reload','reloadPending','receipts','isolation','readStop','readFail','limit','pages','scroll','logScroll','compact']) await scenario(browser,mode); }
   finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
 

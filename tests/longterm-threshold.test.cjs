@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { SCRIPT_VERSION, LIST_API, CONFIRM_API, parseRulesText, rulesToText, sanitizeConfig, extractSkuSpec,
-  matchSkuFloorRule, evaluateProduct, buildConfirmPayload, getSiteIdList, receiptResult, postTemuXhr } = require('../temu-longterm-price-threshold.user.js');
+  matchSkuFloorRule, evaluateProduct, buildConfirmPayload, getSiteIdList, receiptResult, normalizeJournalEntry, postTemuXhr } = require('../temu-longterm-price-threshold.user.js');
 
 const rule = (sku = '24in/60cm', floorPrice = 25, scope = '') => ({ scope, sku, floorPrice });
 const product = () => ({ productId: 101, productName: '抱枕 A', flowReduceTagType: 0, longTermIncreaseSiteList: [{ siteId: 1 }, { siteId: 2 }],
@@ -11,7 +11,7 @@ const product = () => ({ productId: 101, productName: '抱枕 A', flowReduceTagT
 const skuOf = p => p.productSkcList[0].productSkuList[0];
 
 test('规则解析、空/无效底价、重复规则及版本同步', () => {
-  assert.equal(SCRIPT_VERSION, '1.0.0');
+  assert.equal(SCRIPT_VERSION, '1.0.1');
   const parsed = parseRulesText('# 注释\n24in/60cm｜25\n101|18in/45cm|17.50\n// 注释');
   assert.deepEqual(parsed.errors, []);
   assert.deepEqual(parseRulesText(rulesToText(parsed.rules)).rules, parsed.rules);
@@ -20,7 +20,7 @@ test('规则解析、空/无效底价、重复规则及版本同步', () => {
   }
   assert.equal(parseRulesText('24in|25\n24IN|26').errors.length, 1);
   const source = fs.readFileSync(require.resolve('../temu-longterm-price-threshold.user.js'), 'utf8');
-  assert.match(source, /@version\s+1\.0\.0/);
+  assert.match(source, /@version\s+1\.0\.1/);
   assert.doesNotMatch(source, /unsafeWindow|\bfetch\s*\(/);
   assert.ok(source.includes(LIST_API) && source.includes(CONFIRM_API));
   assert.deepEqual(sanitizeConfig({ rules: [rule(), rule('x', 0)], pageSize: 300, maxPages: 500, delayMs: 0 }).rules, [rule()]);
@@ -60,6 +60,20 @@ test('任意 SKU 未达标/未匹配整款跳过，跨 SKC 不丢 SKU', () => {
   assert.equal(checked.ok, false); assert.equal(checked.skuCount, 2); assert.ok(checked.reason.includes('18in/45cm'));
   p.productSkcList[1].productSkuList[0].targetSupplierPrice = 1701;
   assert.equal(evaluateProduct(p, [rule(), rule('18in/45cm', 17)]).ok, true);
+});
+
+test('全部 SKU 当前价不高于目标价且没有活动目标价时跳过，无需提交', () => {
+  for (const current of [2501, 2400]) {
+    const p = product(); skuOf(p).currentSupplierPrice = current;
+    const checked = evaluateProduct(p, [rule()]);
+    assert.equal(checked.ok, false); assert.match(checked.reason, /当前供价已无需调整/);
+  }
+  const p = product(); skuOf(p).currentSupplierPrice = 2501;
+  Object.assign(skuOf(p), { targetActivitySupplierPrice: 2501, targetActivitySupplierPriceCurrency: 'CNY' });
+  assert.equal(evaluateProduct(p, [rule()]).ok, true, '存在活动目标价时不能仅凭日常价跳过');
+  const multi = product(); skuOf(multi).currentSupplierPrice = 2501;
+  multi.productSkcList[0].productSkuList.push({ ...skuOf(multi), productSkuId:202, currentSupplierPrice:3000 });
+  assert.equal(evaluateProduct(multi, [rule()]).ok, true, '混合 SKU 不删除无须调整的 SKU');
 });
 
 test('活动目标价逐项核对；缺失与 0/空字符串不同', () => {
@@ -112,6 +126,37 @@ test('成功必须有明确计数；站点错误/缺失回执/异常格式标待
   for (const response of [null, {}, { success: true }, { success: true, result: { batchId: 1 } },
     { success: true, result: { confirmSuccessProductCount: 1, priceConfirmProductErrors: [{}] } },
     { success: true, result: { confirmSuccessProductCount: true } }]) assert.equal(receiptResult(response).status, 'pending');
+});
+
+const noAdjustment = () => ({ success: true, result: { confirmSuccessProductCount: 0, batchId: 123, priceConfirmProductRetryList: null,
+  priceConfirmProductErrors: [{ productId:101, errorMessages:[], errorCodeSiteIds:{8:[100,101]}, productSkcIdErrorMap:{301:{
+    productSkuError:[{ productSkuId:201, errorMessages:['当前供价已无需调整'], originalErrorMessages:['Current price lower than target price'], errorCodeSiteIds:{8:[100,101]}, needFilter:true }]
+  }} }] } });
+
+test('真实回执形态：零成功且所有错误明确无需调价应跳过；混合/部分/未知仍待核对', () => {
+  const response = noAdjustment();
+  assert.equal(receiptResult(response).status, 'skipped');
+  assert.match(receiptResult(response).reason, /当前供价已无需调整/);
+  const mutations = [
+    r=>{r.result.confirmSuccessProductCount=1;},
+    r=>{delete r.result.confirmSuccessProductCount;},
+    r=>{r.result.priceConfirmProductErrors[0].errorCodeSiteIds[9]=[102];},
+    r=>{r.result.priceConfirmProductErrors.push({errorCodeSiteIds:{8:[102]}});},
+    r=>{r.result.priceConfirmProductErrors[0].productSkcIdErrorMap[301].productSkuError[0].errorMessages.push('其他站点提交失败');},
+    r=>{r.result.priceConfirmProductRetryList=[{}];},
+    r=>{r.result.summaryErrorMsg='另有错误';},
+  ];
+  for(const mutate of mutations) {const r=noAdjustment();mutate(r);assert.equal(receiptResult(r).status,'pending');}
+  const other=noAdjustment();other.result.priceConfirmProductErrors[0].productSkcIdErrorMap[301].productSkuError[0].errorMessages=['库存不足'];
+  assert.match(receiptResult(other).reason,/库存不足/);
+});
+
+test('修正旧版误判的待核对记录，保留原始回执与目标；不改未知/成功回执', () => {
+  const entry={status:'pending', productId:101, fingerprint:'original', response:noAdjustment(), time:'original',reason:'存在产品/站点错误'};
+  const before=JSON.stringify(entry),fixed=normalizeJournalEntry(entry);
+  assert.equal(fixed.status,'skipped');assert.equal(fixed.response,entry.response);assert.equal(fixed.fingerprint,'original');assert.equal(fixed.time,'original');
+  assert.equal(JSON.stringify(entry),before);
+  for(const original of [{status:'pending',response:{success:true,result:{}}},{status:'success',response:noAdjustment()}]) assert.equal(normalizeJournalEntry(original),original);
 });
 
 for (const [event, status, body, error] of [
