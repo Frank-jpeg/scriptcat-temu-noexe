@@ -40,7 +40,7 @@ async function scenario(browser,mode) {
    }
    else {
     queried.push(body.page);
-    if(mode==='pages'||mode==='stop'||mode==='limit') {
+    if(mode==='pages'||mode==='textPages'||mode==='stop'||mode==='limit') {
      if(mode==='stop'&&body.page===2){paused=true;await gate;}
      const total=mode==='limit'?10001:53;
      const start=(body.page-1)*50+1;
@@ -49,6 +49,7 @@ async function scenario(browser,mode) {
     }
     rows=(mode==='queueLimit'?Array.from({length:11},(_,i)=>i+1):[1,2,3,4,5,6]).map(row);if(more)rows.push(row(7));
    }
+   if(mode==='textDuplicate')rows=rows.map(r=>r.productId===2?{...r,extCode:'HH-1'}:r);
    return ok({pageItems:rows,total:rows.length});
   }
   if(p.endsWith('/product/query')){
@@ -82,13 +83,57 @@ async function scenario(browser,mode) {
  const action=(id,name)=>card(id).locator('[data-action="'+name+'"]');
  const ready=id=>card(id).locator('canvas').waitFor();
  const done=n=>el('stats').filter({hasText:'后台 0　进行中 0　等待 0　已核实 '+n}).waitFor();
- async function open(){await page.goto('https://agentseller.temu.com/goods/list');await page.evaluate(()=>localStorage.setItem('agentseller-mall-info-id','321'));await page.addScriptTag({path:file});await el('launch').click();}
+ async function open(){const previousQueries=queried.length;await page.goto('https://agentseller.temu.com/goods/list');await page.evaluate(()=>localStorage.setItem('agentseller-mall-info-id','321'));await page.addScriptTag({path:file});await el('launch').click();assert.equal(queried.length,previousQueries);assert.equal(await page.locator('.card').count(),0);assert(await el('all').isDisabled());await el(mode==='textStart'?'mode-text':'mode-image').click();assert.equal(queried.length,previousQueries);await el('all').click();}
  async function draw(id,x=.1,y=.2,x2=.3,y2=.4,canvas=card(id).locator('canvas')) {
   const r=await canvas.boundingBox();await page.mouse.move(r.x+r.width*x,r.y+r.height*y);await page.mouse.down();await page.mouse.move(r.x+r.width*x2,r.y+r.height*y2,{steps:4});await page.mouse.up();
  }
  try {
   await open();await page.waitForFunction(()=>document.querySelector('#temu-custom-region').shadowRoot.querySelectorAll('.card').length===3);
-  if(concurrent) {
+  if(mode==='textStart'){
+   await ready(1);await ready(2);assert.equal(await card(1).locator('[data-role=mode]').inputValue(),'text');await draw(1);assert(await action(1,'save').isDisabled());
+   await el('mode-image').click();assert.match(await card(1).locator('.boxes').innerText(),/区域 0/);await draw(1);await el('mode-text').click();assert.match(await card(1).locator('.boxes').innerText(),/区域 1/);await el('mode-image').click();assert.match(await card(1).locator('.boxes').innerText(),/区域 1/);
+   await action(1,'save').click();await done(1);await el('close').click();const n=queried.length;await el('launch').click();assert.equal(queried.length,n);assert.equal(created.length,1);
+  }else if(mode.startsWith('text')) {
+   await ready(1);await ready(2);await draw(1);await el('mode-text').click();
+   const entry={skcExtCode:'HH-1',baseImage:{width:1200,height:1000,carouselIndex:2},regions:[{x:100,y:200,width:400,height:200,color:'#123abc'}]};
+   const batch={schemaVersion:1,items:[entry]};
+   if(mode==='textDimensions')entry.baseImage.width=1600;
+   if(mode==='textLocal'){delete entry.baseImage.carouselIndex;entry.baseImage.path='images/base.png';}
+   if(mode==='textPages')entry.skcExtCode='HH-53';
+   const importJSON=async data=>el('text-json').setInputFiles({name:'batch.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
+   await importJSON(batch);await el('status').filter({hasText:'文字批次已导入'}).waitFor();if(mode!=='textPages')await action(1,'apply-text').click();
+   if(mode==='textDuplicate'){
+    await el('import-summary').filter({hasText:'重复 1'}).waitFor();await card(1).locator('.note').filter({hasText:'未唯一匹配'}).waitFor();assert.equal(await card(1).locator('[data-role=mode]').inputValue(),'text');assert.match(await card(1).locator('.boxes').innerText(),/区域 1/);assert.equal(created.length+edited.length,0);
+   }else if(mode==='textPages'){
+    await el('import-summary').filter({hasText:'已匹配 1'}).waitFor();await el('spu').fill('53');await el('find').click();await ready(53);await card(53).locator('.note').filter({hasText:'文字区域已导入'}).waitFor();assert.equal(await card(53).locator('[data-role=mode]').inputValue(),'text');assert.equal(await card(53).locator('[data-field=x]').inputValue(),'100');assert.deepEqual(queried,[1,2]);assert(await action(53,'save').isDisabled());
+   }else if(mode==='textDimensions'){
+    await card(1).locator('.note').filter({hasText:'实际尺寸与 JSON'}).waitFor();assert.equal(await card(1).locator('[data-role=mode]').inputValue(),'text');assert(await action(1,'save').isDisabled());assert.match(await card(1).locator('.boxes').innerText(),/区域 1/);await el('mode-image').click();assert.match(await card(1).locator('.boxes').innerText(),/区域 1/);
+   }else{
+    let folder;
+    if(mode==='textLocal'){
+     await card(1).locator('.note').filter({hasText:'未找到底图'}).waitFor();folder=fs.mkdtempSync('/tmp/temu-text-');fs.mkdirSync(path.join(folder,'images'));fs.writeFileSync(path.join(folder,'images/base.png'),image);await el('text-folder').setInputFiles(folder);await action(1,'apply-text').click();
+    }
+    await card(1).locator('.note').filter({hasText:'文字区域已导入'}).waitFor();await ready(1);
+    assert.equal(await card(1).locator('[data-role=mode]').inputValue(),'text');assert.equal(await card(1).locator('[data-field=x]').inputValue(),'100');assert.equal(await card(1).locator('[data-field=maxLength]').inputValue(),'15');assert.equal(await card(1).locator('[data-field=align]').inputValue(),'center');assert(await card(1).locator('[data-field=required]').isChecked());assert.equal(await card(1).locator('[data-field=color]').inputValue(),'#123abc');assert(await action(1,'save').isDisabled());
+    await card(1).locator('[data-field=x]').fill('150');await card(1).locator('[data-field=x]').blur();assert.equal(await card(1).locator('[data-field=x]').inputValue(),'150');
+    await card(1).locator('[data-field=maxLength]').fill('22');await card(1).locator('[data-field=maxLength]').blur();await card(1).locator('[data-field=align]').selectOption('right');await card(1).locator('[data-field=required]').uncheck();
+    await action(1,'zoom').click();assert.equal(await el('zoom').locator('[data-field=x]').inputValue(),'150');assert.equal(await el('zoom').locator('[data-field=maxLength]').inputValue(),'22');assert.equal(await el('zoom').locator('[data-field=align]').inputValue(),'right');assert.equal(await el('zoom').locator('[data-field=required]').isChecked(),false);await el('zoom-close').click();
+    const downloaded=page.waitForEvent('download');await el('export-text').click();const saved=JSON.parse(fs.readFileSync(await (await downloaded).path(),'utf8'));
+    assert.equal(saved.items[0].regions[0].x,150);assert.equal(saved.items[0].regions[0].maxLength,22);assert.equal(saved.items[0].regions[0].required,false);assert.equal(saved.items[0].regions[0].align,'right');if(mode==='textLocal')assert.equal(saved.items[0].baseImage.path,'images/base.png');
+    await card(1).locator('canvas').focus();await page.keyboard.press('Enter');await card(1).locator('.note').filter({hasText:'文字接口字段尚未确认'}).waitFor();assert.equal(created.length+edited.length+signatures,0);assert.equal(masks.length,0);
+    await el('mode-image').click();assert.match(await card(1).locator('.boxes').innerText(),/区域 1/);await el('mode-text').click();assert.equal(await card(1).locator('[data-field=x]').inputValue(),'150');
+    await importJSON(batch);await card(1).locator('.note').filter({hasText:'当前微调保留'}).waitFor();assert.equal(await card(1).locator('[data-field=x]').inputValue(),'150');await action(1,'apply-text').click();await card(1).locator('.note').filter({hasText:'文字区域已导入'}).waitFor();assert.equal(await card(1).locator('[data-field=x]').inputValue(),'100');
+    await draw(1,.6,.5,.8,.7);assert.match(await card(1).locator('.boxes').innerText(),/区域 2/);await card(1).locator('[data-field=color]').fill('#778899');await card(1).locator('[data-field=color]').blur();await card(1).locator('[data-role=region]').selectOption('0');assert.equal(await card(1).locator('[data-field=color]').inputValue(),'#778899');
+    await action(1,'remove').click();assert.match(await card(1).locator('.boxes').innerText(),/区域 1/);await action(1,'undo').click();assert.match(await card(1).locator('.boxes').innerText(),/区域 2/);await card(1).locator('[data-role=region]').selectOption('0');assert.equal(await card(1).locator('[data-field=x]').inputValue(),'100');
+    await importJSON({schemaVersion:1,items:[{...entry,regions:[{...entry.regions[0],color:'red'}]}]});await el('status').filter({hasText:'JSON 导入失败'}).waitFor();assert.equal(await card(1).locator('[data-field=x]').inputValue(),'100');assert.match(await el('import-summary').innerText(),/文字批次 1 款/);
+    await page.screenshot({path:'/tmp/temu-'+mode+'.png'});
+    if(mode==='textDraft'){
+     await el('next').click();await ready(4);const exported=page.waitForEvent('download');await el('export-text').click();const kept=JSON.parse(fs.readFileSync(await (await exported).path(),'utf8'));assert.equal(kept.items[0].regions.length,2);assert.equal(kept.items[0].regions[0].color,'#778899');
+     await el('spu').fill('1');await el('find').click();await ready(1);await card(1).locator('.note').filter({hasText:'文字区域已导入'}).waitFor();assert.match(await card(1).locator('.boxes').innerText(),/区域 2/);assert.equal(await card(1).locator('[data-field=color]').inputValue(),'#778899');
+    }
+    await el('mode-image').click();if(mode==='textDraft')await draw(1);await action(1,'save').click();await done(1);assert.equal(created.length,1);assert.equal(edited.length,1);if(folder)fs.rmSync(folder,{recursive:true});
+   }
+  } else if(concurrent) {
    await ready(1);await ready(2);await ready(3);
    await draw(1);await draw(2,.5,.2,.7,.4);await draw(3,.6,.5,.8,.7);
    await action(1,'save').click();await action(2,'save').click();
@@ -148,7 +193,7 @@ async function scenario(browser,mode) {
    assignments.set(1,101);await page.evaluate(()=>localStorage.setItem('temu_custom_region_v1:321:1',JSON.stringify({ids:'71,72,73',skc:801,templateId:101,phase:'区域已绑定，库存提交'})));
    await open();await action(1,'verify').click();await done(1);assert.equal(created.length+edited.length,0);
   } else {
-   if(mode==='missing'){await card(1).locator('.note').filter({hasText:'没有第 2 张图'}).waitFor();await card(1).locator('select').selectOption('0');}
+   if(mode==='missing'){await card(1).locator('.note').filter({hasText:'没有第 2 张图'}).waitFor();await card(1).locator('[data-role=background]').selectOption('0');}
    await ready(1);await ready(2);await draw(1);
    if(mode==='pipeline'||mode==='normal'||mode==='compact') {
     await draw(2,.5,.2,.7,.4);const original=await card(2).boundingBox();await action(1,'save').click();await ready(4);const unchanged=await card(2).boundingBox();assert(Math.abs(original.x-unchanged.x)<2&&Math.abs(original.y-unchanged.y)<2);assert.match(await card(2).locator('.boxes').innerText(),/区域 1/);
@@ -183,7 +228,7 @@ async function scenario(browser,mode) {
    } else if(mode==='missing') {await action(1,'save').click();await done(1);assert.equal(created[0].surfaces[0].baseImage.imageUrl,cdn+'1-1.png');}
   }
   assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);assert(maxReaders<=4);console.log('通过',mode);
- }catch(e){console.error(mode,errors,await el('panel').innerText());throw e;}
+ }catch(e){await page.screenshot({path:'/tmp/temu-fail-'+mode+'.png'});console.error(mode,errors,await el('panel').innerText());console.error(await page.locator('canvas').evaluateAll(nodes=>nodes.map(n=>({rect:n.getBoundingClientRect().toJSON(),parent:n.parentElement.getBoundingClientRect().toJSON()}))));throw e;}
  finally{release();holdNext();releaseFirst();releaseSecond();releaseThird();await page.close();}
 }
-(async()=>{const browser=await chromium.launch({channel:'chrome',headless:true});try{for(const mode of ['concurrent','concurrentFailure','concurrentShop','sameProductLock','queueLimit','normal','compact','pipeline','pages','stop','limit','readDelay','bound','legacy','lostAdd','lostEdit','changed','shop','missing'])await scenario(browser,mode);}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});
+(async()=>{const browser=await chromium.launch({channel:'chrome',headless:true});try{for(const mode of (process.env.TEMU_REGION_CASES?.split(',')||['textDraft','textStart','textNormal','textLocal','textDimensions','textDuplicate','textPages','concurrent','concurrentFailure','concurrentShop','sameProductLock','queueLimit','normal','compact','pipeline','pages','stop','limit','readDelay','bound','legacy','lostAdd','lostEdit','changed','shop','missing']))await scenario(browser,mode);}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});
