@@ -26,8 +26,12 @@ async function scenario(browser, mode) {
   let products = [fixtureRow(101), fixtureRow(102, 2500), fixtureRow(103, 4000, '40in/100cm'), fixtureRow(104), fixtureRow(105)];
   Object.assign(products[3].productSkcList[0].productSkuList[0], { targetActivitySupplierPrice: 2400, targetActivitySupplierPriceCurrency: 'CNY' });
   delete products[4].productSkcList[0].productSkuList[0].currentSupplierPriceCurrency;
-  if (['serial','stop','lost','partial','failed','shop','lock','quota','reload','reloadPending','receipts','noAdjust','noAdjustReply','oldNoAdjust'].includes(mode)) products = [101,102,103].map(id => fixtureRow(id));
-  if(mode==='noAdjust') products[0].productSkcList[0].productSkuList[0].currentSupplierPrice=2501;
+  if (['serial','stop','lost','partial','failed','shop','lock','quota','reload','reloadPending','receipts','unchangedPrice','noAdjustReply','oldNoAdjust'].includes(mode)) products = [101,102,103].map(id => fixtureRow(id));
+  if(mode==='unchangedPrice') products[0].productSkcList[0].productSkuList[0].currentSupplierPrice=2501;
+  if(mode==='equalPage') {
+    products=[fixtureRow(101,1519,'16in/40cm'),fixtureRow(102,1553,'16in/40cm'),fixtureRow(103,1500,'16in/40cm')];
+    products.forEach(product=>{const sku=product.productSkcList[0].productSkuList[0];sku.currentSupplierPrice=sku.targetSupplierPrice;});
+  }
   if (mode === 'extract') products = [fixtureRow(101), fixtureRow(102, 1800, '18in/45cm')];
   if (mode === 'pages' || mode === 'scroll') products = Array.from({ length: 85 }, (_, i) => fixtureRow(100+i));
   if (mode === 'logScroll') products = Array.from({ length: 40 }, (_, i) => fixtureRow(100+i));
@@ -37,7 +41,7 @@ async function scenario(browser, mode) {
     if (!localStorage.getItem('agentseller-mall-info-id')) localStorage.setItem('agentseller-mall-info-id', '321');
     if (!localStorage.getItem(configKey)) localStorage.setItem(configKey, JSON.stringify(config));
     window.fetch = () => { throw new TypeError('Illegal invocation'); };
-  }, { configKey: CONFIG_KEY, config: { rules: ['extract','import','compact'].includes(mode) ? [] : rules, pageSize: mode==='logScroll'?1:mode==='scroll'?40:mode==='pages'?100:2, maxPages: mode==='limit'?1:200, delayMs:300, stopOnFailure:false } });
+  }, { configKey: CONFIG_KEY, config: { rules: ['extract','import','compact'].includes(mode) ? [] : mode==='equalPage'?[{scope:'',sku:'16in/40cm',floorPrice:15}]:rules, pageSize: mode==='logScroll'?1:mode==='scroll'?40:mode==='pages'?100:2, maxPages: mode==='limit'?1:200, delayMs:300, stopOnFailure:false } });
   await page.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url());
     if (request.isNavigationRequest()) return route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><meta charset="utf-8"><body>离线测试</body></html>' });
@@ -107,7 +111,21 @@ async function scenario(browser, mode) {
       products=[]; await action('review').click(); await finished(); assert.match(await el('receipts').innerText(),/未见该款/);
       assert.equal(await page.evaluate(key=>JSON.parse(localStorage.getItem(key))[101].status,JOURNAL_KEY),'pending');
       await action('release').click(); await el('stage').filter({hasText:'已解除待核对'}).waitFor(); assert.equal(await page.evaluate(key=>JSON.parse(localStorage.getItem(key))[101]??null,JOURNAL_KEY),null);
-    } else if(['noAdjust','noAdjustReply','oldNoAdjust'].includes(mode)) {
+    } else if(mode==='equalPage'||mode==='unchangedPrice') {
+      await action('preview').click(); await finished();
+      assert.equal(writes.length,0);
+      assert.equal(await el('count-ready').innerText(),mode==='equalPage'?'2':'3');
+      if(mode==='equalPage') {
+        await el('records').locator('.record').first().locator('summary').click();
+        assert.match(await el('records').locator('.record').first().innerText(),/¥15.19/);
+      }
+      await action('submit').click(); await finished();
+      assert.equal(await el('count-success').innerText(),mode==='equalPage'?'2':'3');
+      assert.equal(await el('count-skipped').innerText(),mode==='equalPage'?'1':'0');
+      assert.equal(writes.length,mode==='equalPage'?2:3); assert.equal(maxInflight,1);
+      if(mode==='equalPage') assert.deepEqual(writes.map(body=>body.confirmationList[0].targetSupplierPrice),[1519,1553]);
+      assert.match(await el('stage').innerText(),/本轮提交完成/);
+    } else if(['noAdjustReply','oldNoAdjust'].includes(mode)) {
       if(mode==='oldNoAdjust') {
         const fingerprint=JSON.stringify(require('../temu-longterm-price-threshold.user.js').buildConfirmPayload(products[0]));
         await page.evaluate(({journalKey,response,fingerprint})=>localStorage.setItem(journalKey,JSON.stringify({101:{status:'pending',productId:101,productName:'测试抱枕 101',response,fingerprint,reason:'旧版误判',time:'2026-12-30'}})),{journalKey:JOURNAL_KEY,response:noAdjustmentReceipt,fingerprint});
@@ -195,7 +213,7 @@ async function scenario(browser, mode) {
   } finally { release(); await context.close(); }
 }
 (async()=>{ const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH||(process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':undefined)});
-  try { for(const mode of process.argv.length>2?process.argv.slice(2):['mixed','import','extract','changed','cancel','serial','stop','lost','partial','failed','noAdjust','noAdjustReply','oldNoAdjust','shop','lock','quota','reload','reloadPending','receipts','isolation','readStop','readFail','limit','pages','scroll','logScroll','compact']) await scenario(browser,mode); }
+  try { for(const mode of process.argv.length>2?process.argv.slice(2):['mixed','import','extract','changed','cancel','serial','stop','lost','partial','failed','unchangedPrice','equalPage','noAdjustReply','oldNoAdjust','shop','lock','quota','reload','reloadPending','receipts','isolation','readStop','readFail','limit','pages','scroll','logScroll','compact']) await scenario(browser,mode); }
   finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
 

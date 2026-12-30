@@ -11,7 +11,7 @@ const product = () => ({ productId: 101, productName: '抱枕 A', flowReduceTagT
 const skuOf = p => p.productSkcList[0].productSkuList[0];
 
 test('规则解析、空/无效底价、重复规则及版本同步', () => {
-  assert.equal(SCRIPT_VERSION, '1.0.1');
+  assert.equal(SCRIPT_VERSION, '1.0.2');
   const parsed = parseRulesText('# 注释\n24in/60cm｜25\n101|18in/45cm|17.50\n// 注释');
   assert.deepEqual(parsed.errors, []);
   assert.deepEqual(parseRulesText(rulesToText(parsed.rules)).rules, parsed.rules);
@@ -20,7 +20,7 @@ test('规则解析、空/无效底价、重复规则及版本同步', () => {
   }
   assert.equal(parseRulesText('24in|25\n24IN|26').errors.length, 1);
   const source = fs.readFileSync(require.resolve('../temu-longterm-price-threshold.user.js'), 'utf8');
-  assert.match(source, /@version\s+1\.0\.1/);
+  assert.match(source, /@version\s+1\.0\.2/);
   assert.doesNotMatch(source, /unsafeWindow|\bfetch\s*\(/);
   assert.ok(source.includes(LIST_API) && source.includes(CONFIRM_API));
   assert.deepEqual(sanitizeConfig({ rules: [rule(), rule('x', 0)], pageSize: 300, maxPages: 500, delayMs: 0 }).rules, [rule()]);
@@ -62,18 +62,30 @@ test('任意 SKU 未达标/未匹配整款跳过，跨 SKC 不丢 SKU', () => {
   assert.equal(evaluateProduct(p, [rule(), rule('18in/45cm', 17)]).ok, true);
 });
 
-test('全部 SKU 当前价不高于目标价且没有活动目标价时跳过，无需提交', () => {
+test('目标价高于底价时允许提效，不根据当前价与目标价的关系跳过', () => {
   for (const current of [2501, 2400]) {
     const p = product(); skuOf(p).currentSupplierPrice = current;
     const checked = evaluateProduct(p, [rule()]);
-    assert.equal(checked.ok, false); assert.match(checked.reason, /当前供价已无需调整/);
+    assert.equal(checked.ok, true); assert.equal(checked.skuDetails[0].passed, true);
   }
   const p = product(); skuOf(p).currentSupplierPrice = 2501;
   Object.assign(skuOf(p), { targetActivitySupplierPrice: 2501, targetActivitySupplierPriceCurrency: 'CNY' });
-  assert.equal(evaluateProduct(p, [rule()]).ok, true, '存在活动目标价时不能仅凭日常价跳过');
+  assert.equal(evaluateProduct(p, [rule()]).ok, true);
   const multi = product(); skuOf(multi).currentSupplierPrice = 2501;
   multi.productSkcList[0].productSkuList.push({ ...skuOf(multi), productSkuId:202, currentSupplierPrice:3000 });
-  assert.equal(evaluateProduct(multi, [rule()]).ok, true, '混合 SKU 不删除无须调整的 SKU');
+  assert.equal(evaluateProduct(multi, [rule()]).ok, true, '混合 SKU 仍按每个 SKU 的底价核对');
+  assert.equal(buildConfirmPayload(multi).confirmationList.length, 2);
+});
+
+test('页面回归：16in/40cm 15.19/15.53 元高于底价 15 元，当前价相同仍达标', () => {
+  for (const target of [1519,1553]) {
+    const p=product(); Object.assign(skuOf(p),{skuSpec:'16in/40cm',productSkuSpecList:undefined,currentSupplierPrice:target,targetSupplierPrice:target});
+    const checked=evaluateProduct(p,[rule('16in/40cm',15)]);
+    assert.equal(checked.ok,true); assert.equal(checked.skuDetails[0].floor,1500);
+    assert.equal(buildConfirmPayload(p).confirmationList[0].targetSupplierPrice,target);
+  }
+  const p=product(); Object.assign(skuOf(p),{skuSpec:'16in/40cm',productSkuSpecList:undefined,currentSupplierPrice:1500,targetSupplierPrice:1500});
+  assert.equal(evaluateProduct(p,[rule('16in/40cm',15)]).ok,false,'等于底价仍不能提效');
 });
 
 test('活动目标价逐项核对；缺失与 0/空字符串不同', () => {

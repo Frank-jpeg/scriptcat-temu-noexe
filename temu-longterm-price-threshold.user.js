@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Temu 商品流量视角-接口版长期提效阈值批处理
 // @namespace    local.temu.price-threshold.api
-// @version      1.0.1
+// @version      1.0.2
 // @description  按 SKU 规格底价核对长期及活动目标价，整款达标后串行提效；按店保存规则，支持预览、实时明细、导出及待核对恢复。
 // @match        https://agentseller.temu.com/main/adjust-price-manage/high-price*
 // @run-at       document-idle
@@ -16,7 +16,7 @@
 
 (function () {
   'use strict';
-  const SCRIPT_VERSION = '1.0.1';
+  const SCRIPT_VERSION = '1.0.2';
   const BOT_ID = 'temu-api-longterm-price-bot';
   const STORAGE_PREFIX = 'temu_longterm_sku_floor_v1:';
   const LIST_API = '/marvel-mms/us/api/kiana/direnjie/high/price/flow/reduce/queryFullHighPriceFlowReduceList';
@@ -145,9 +145,7 @@
         passed: !failures.length, reason: failures.join('；') || '高于底价' });
       if (failures.length) reasons.push('「' + (spec || 'SKU ' + sku.productSkuId) + '」' + failures.join('；'));
     }
-    if (!reasons.length && skuDetails.every(sku => sku.current <= sku.target && !sku.activity.length)) {
-      reasons.push('当前供价已无需调整：全部 SKU 当前价不高于长期目标价，且无活动目标价需处理');
-    }
+    // 目标价等于当前价仍可有长期提效机会；按 SKU 底价判价，不从两价关系推断可否提效。
     return { ok: !reasons.length, productId: product?.productId, productName: text(product?.productName) || '未命名商品',
       product, skuDetails, skuCount: skus.length, reason: reasons.join('；') || '全部 SKU 的长期及活动目标价均高于底价' };
   }

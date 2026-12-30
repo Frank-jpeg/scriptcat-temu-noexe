@@ -22,7 +22,7 @@ TEMU ScriptCat 自改版脚本，去掉本地下载器依赖，并支持 GitHub 
 - 9 按模板自动上传资质（FCM / FCM DoC）: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-life-9-qualification.user.js
 - TEMU营销活动自动报名（SKU底价+清仓保护+实时进度面板）: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-auto-activity-enroll.user.js
 - 批量报名流量增长（流量增长页，接口版，两步式面板 + 类目筛选）: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E6%89%B9%E9%87%8F%E6%8A%A5%E5%90%8D%E6%B5%81%E9%87%8F%E5%A2%9E%E9%95%BF.user.js
-- Temu 商品流量视角-长期提效（SKU 规格底价 v1.0.1）: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-longterm-price-threshold.user.js
+- Temu 商品流量视角-长期提效（SKU 规格底价 v1.0.2）: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-longterm-price-threshold.user.js
 - TEMU商品信息抓取下载: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/TEMU%E5%95%86%E5%93%81%E4%BF%A1%E6%81%AF%E6%8A%93%E5%8F%96%E4%B8%8B%E8%BD%BD.user.js
 - TEMU商品列表导出: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/TEMU%E5%95%86%E5%93%81%E5%88%97%E8%A1%A8%E5%AF%BC%E5%87%BA.user.js
 - TEMU单店巡查脚本: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/TEMU%E5%8D%95%E5%BA%97%E5%B7%A1%E6%9F%A5%E8%84%9A%E6%9C%AC.user.js
@@ -35,9 +35,9 @@ TEMU ScriptCat 自改版脚本，去掉本地下载器依赖，并支持 GitHub 
 
 长期提效 `v1.0.0` 已重构为按 SKU 规格设置底价：每个 SKU 的长期目标价和存在的活动目标价都必须**严格高于底价（等于不提效）**，任一 SKU 未配规则或未达标就整 SPU 跳过。新面板提供规格提取、规则表/批量导入、按店保存、预览、串行提交、实时明细/搜索/CSV 导出和历史回执；正式执行重新扫描并确认，不复用旧预览。回执不明只复查不重发，刷新不自动运行。使用及回归见[长期提效 SKU 底价](docs/longterm-sku-floor.md)。
 
-长期提效 `v1.0.1` 跳过“当前供价已无需调整”的商品，并修正旧版对明确零成功、全站点无需调整回执的误判；原回执保留，其他错误或结果不明仍待核对，不重复提交。
+长期提效 `v1.0.2` 修复当前价等于目标价时被错误跳过的问题：平台目标价高于所配 SKU 底价即达标，不用当前价与目标价的关系推断能否提效。仅针对具体商品已有的“当前供价已无需调整”明确零成功回执保留跳过；原回执不删除，其他错误或结果不明仍待核对，不重复提交。
 
-流量增长批量报名 3.7.0（请求改用 XHR 兼容佳同插件，行为沿用 3.3.0）与长期提效 1.0.1 是两个独立脚本，请分别安装。增长脚本在流量增长页显示自己的悬浮入口，提效脚本在长期提效页运行。
+流量增长批量报名 3.7.0（请求改用 XHR 兼容佳同插件，行为沿用 3.3.0）与长期提效 1.0.2 是两个独立脚本，请分别安装。增长脚本在流量增长页显示自己的悬浮入口，提效脚本在长期提效页运行。
 
 流量增长批量报名使用普通底价和高价商品底价，扫描全店 SKU、按类目筛选，预览后确认提交，并在提交后延迟多轮核实。
 
