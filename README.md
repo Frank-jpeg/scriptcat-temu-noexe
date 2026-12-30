@@ -21,7 +21,7 @@ TEMU ScriptCat 自改版脚本，去掉本地下载器依赖，并支持 GitHub 
 - 8 按类目自动设置到货区域: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-life-8-area.user.js
 - 9 按模板自动上传资质（FCM / FCM DoC）: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-life-9-qualification.user.js
 - TEMU营销活动自动报名（SKU底价+清仓保护+实时进度面板）: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-auto-activity-enroll.user.js
-- 批量报名流量增长（流量增长页，接口版，两步式面板 + 类目筛选）: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E6%89%B9%E9%87%8F%E6%8A%A5%E5%90%8D%E6%B5%81%E9%87%8F%E5%A2%9E%E9%95%BF.user.js
+- 批量报名流量增长（SKU 规格底价 v4.0.0 + 非服饰每日单 SKU 限制）: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E6%89%B9%E9%87%8F%E6%8A%A5%E5%90%8D%E6%B5%81%E9%87%8F%E5%A2%9E%E9%95%BF.user.js
 - Temu 商品流量视角-长期提效（SKU 规格底价 v1.0.2）: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-longterm-price-threshold.user.js
 - TEMU商品信息抓取下载: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/TEMU%E5%95%86%E5%93%81%E4%BF%A1%E6%81%AF%E6%8A%93%E5%8F%96%E4%B8%8B%E8%BD%BD.user.js
 - TEMU商品列表导出: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/TEMU%E5%95%86%E5%93%81%E5%88%97%E8%A1%A8%E5%AF%BC%E5%87%BA.user.js
@@ -37,9 +37,9 @@ TEMU ScriptCat 自改版脚本，去掉本地下载器依赖，并支持 GitHub 
 
 长期提效 `v1.0.2` 修复当前价等于目标价时被错误跳过的问题：平台目标价高于所配 SKU 底价即达标，不用当前价与目标价的关系推断能否提效。仅针对具体商品已有的“当前供价已无需调整”明确零成功回执保留跳过；原回执不删除，其他错误或结果不明仍待核对，不重复提交。
 
-流量增长批量报名 3.7.0（请求改用 XHR 兼容佳同插件，行为沿用 3.3.0）与长期提效 1.0.2 是两个独立脚本，请分别安装。增长脚本在流量增长页显示自己的悬浮入口，提效脚本在长期提效页运行。
+流量增长批量报名 4.0.0 与长期提效 1.0.2 是两个独立脚本，请分别安装。增长脚本在流量增长页显示自己的悬浮入口，提效脚本在长期提效页运行；两者均按 SKU 规格底价检查，配置与回执按店独立保存。
 
-流量增长批量报名使用普通底价和高价商品底价，扫描全店 SKU、按类目筛选，预览后确认提交，并在提交后延迟多轮核实。
+流量增长 `v4.0.0` 改为规格底价规则表 / 批量导入，降价后和活动价都必须严格高于底价，未配规则不提交。非服饰同 SPU 每天只操作一个 SKU，默认选第一个达标项、提交前可手动改选，每 SKU 最多三次；刷新不清除今日绑定和回执。预览后确认、提交前重新判价，串行批次；回执不明停止并只读复查，不重发。说明及回归见 [流量增长 SKU 底价](docs/flow-growth-sku-floor.md)。
 
 `商品主图视频批量更新` v1.5.1 运行在 TEMU 图片/视频更新任务页。先在网页选择“全部”和所需商品分类，点击网页“查询”；脚本沿用该次查询的分类、状态、货号、语言等条件及每页条数，不再无条件扫描全店。上传一次视频后，每页检查完成立即提交该页缺视频的商品，再读取下一页。默认实际更新，“仅预览，不提交”为可选项、默认关闭；“同时补详情视频”默认关闭，开启后也只补详情空项。已有视频即使质量不佳也不会替换。
 
