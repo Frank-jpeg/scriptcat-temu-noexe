@@ -80,6 +80,8 @@ async function scenario(browser,mode) {
   if(p.endsWith('store_image'))return route.fulfill({json:{url:cdn+'mask.png'}});
   if(p.endsWith('/customization/template/add')){
    created.push(body);
+   if(mode==='receiptFailure')return route.fulfill({json:{success:false,errorCode:400120,errorMsg:'颜色格式校验失败（测试）'}});
+   if(mode==='receiptUnknown'||mode==='receiptLegacy')return route.abort();
    if(mode==='bulkLimit'&&id===1)return route.fulfill({status:429,json:{success:false,errorMsg:'操作太频繁'}});
    if(concurrent){await (id===1?firstGate:id===2?secondGate:thirdGate);if(mode==='concurrentFailure'&&id===1){inflight.delete(id);return route.abort();}}
    if(mode==='lostAdd')return route.abort();return ok({templateId:100+id});
@@ -147,7 +149,7 @@ async function scenario(browser,mode) {
    await ready(1);await ready(2);assert.equal(await card(1).locator('[data-role=mode]').inputValue(),'text');await draw(1);assert(await action(1,'save').isEnabled());
    await el('mode-image').click();assert.match(await card(1).locator('.boxes').innerText(),/区域 0/);await draw(1);await el('mode-text').click();assert.match(await card(1).locator('.boxes').innerText(),/区域 1/);await el('mode-image').click();assert.match(await card(1).locator('.boxes').innerText(),/区域 1/);
    await action(1,'save').click();await done(1);await el('close').click();const n=queried.length;await el('launch').click();assert.equal(queried.length,n);assert.equal(created.length,1);
-  }else if(['textSubmit','textScale','textMismatch','textLostEdit','textChangedCode','textFontMissing','textConcurrent'].includes(mode)){
+  }else if(['receiptFailure','receiptUnknown','receiptLegacy','textSubmit','textScale','textMismatch','textLostEdit','textChangedCode','textFontMissing','textConcurrent'].includes(mode)){
    await ready(1);await ready(2);await ready(3);await el('mode-text').click();
    const size=mode==='textScale'?1024:1200,height=mode==='textScale'?1024:1000;
    const data={version:1,coordinate_unit:'pixel',products:[{skc:'HH-1',type:'text',image_width:size,image_height:height,region:{x:100,y:200,width:400,height:200},color:'#E2C6FF',font:'DynaPuff',alignment:'center',required:false,base_image:'never/read/from/disk.png',carousel_index:2,transform:{x:99,y:99,width:10,height:10}}]};
@@ -164,6 +166,15 @@ async function scenario(browser,mode) {
     assert.equal(created.length,3);for(const item of created){const r=item.surfaces[0].regions[0];assert.equal(r.elements[0].type,2);assert.equal(r.position.x,100*item.productId);assert.equal(r.fontIdList[0],8873213465);assert.equal(r.textColorList[0].red,[226,166,255][item.productId%3]);}assert.equal(maxInflight,2);assert.equal(edited.length,3);assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);console.log('通过',mode);return;
    }
    await action(1,'save').click();
+   if(mode.startsWith('receipt')){
+    await el('issues').filter({hasText:'异常 1 款'}).waitFor();const entry=await page.evaluate(()=>JSON.parse(localStorage.getItem('temu_custom_region_v1:321:1')));assert.equal(entry.phase,'创建模板');assert.equal(entry.templateId,undefined);assert(entry.time<=entry.failure.time);
+    assert.equal(entry.failure.request.path,'/visage-agent-seller/customization/template/add');assert.equal(entry.failure.request.kind,mode==='receiptFailure'?'response':'network');
+    if(mode==='receiptFailure'){assert.equal(entry.failure.request.errorCode,400120);assert.equal(entry.failure.request.success,false);assert.equal(entry.failure.request.httpStatus,200);}
+    assert.equal(created.length,1);assert.equal(edited.length,0);if(mode==='receiptLegacy'){delete entry.failure;await page.evaluate(entry=>localStorage.setItem('temu_custom_region_v1:321:1',JSON.stringify(entry)),entry);}await open();await card(1).locator('.note').filter({hasText:'未拿到模板 ID'}).waitFor();await ready(1);assert.equal(await card(1).locator('[data-role=mode]').inputValue(),'text');assert.match(await card(1).locator('.boxes').innerText(),/区域 1/);assert(await action(1,'save').isDisabled());
+    assert.equal((await page.evaluate(()=>JSON.parse(localStorage.getItem('temu_custom_region_v1:321:1')))).time,entry.time);assert.match(await card(1).locator('.note').innerText(),new RegExp(mode==='receiptFailure'?'颜色格式校验失败':mode==='receiptLegacy'?'旧记录未保存原错误':'连接中断'));
+    const downloaded=page.waitForEvent('download');await action(1,'receipt').click();const saved=JSON.parse(fs.readFileSync(await (await downloaded).path(),'utf8'));assert.equal(saved.productId,1);assert.deepEqual(saved.receipt.failure,entry.failure);
+    await action(1,'verify').click();await card(1).locator('.note').filter({hasText:'0/3 个尺码有绑定'}).waitFor();assert.equal(created.length,1);assert.equal(edited.length,0);assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);console.log('通过',mode);return;
+   }
    if(mode==='textLostEdit'){
     await el('issues').filter({hasText:'异常 1 款'}).waitFor();assert(await page.evaluate(()=>!!localStorage.getItem('temu_custom_region_v1:321:1')));await el('problems').locator('summary').click();await el('log').locator('button').click();await action(1,'verify').waitFor();await action(1,'verify').click();await done(1);assert.equal(created.length,1);assert.equal(edited.length,1);assert.equal(await page.evaluate(()=>localStorage.getItem('temu_custom_region_v1:321:1')),null);assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);console.log('通过',mode);return;
    }
@@ -296,7 +307,7 @@ async function scenario(browser,mode) {
     }
    } else if(mode==='lostAdd'||mode==='lostEdit') {
     await draw(2);await action(1,'save').click();await el('issues').filter({hasText:'异常 1 款'}).waitFor();await el('problems').locator('summary').click();await el('log').locator('button').click();await action(1,'verify').waitFor();assert(await action(2,'save').isEnabled());assert.match(await card(2).locator('.boxes').innerText(),/区域 1/);
-    await action(1,'verify').click();if(mode==='lostEdit')await done(1);else await card(1).locator('.note').filter({hasText:'尚未确认'}).waitFor();
+    await action(1,'verify').click();if(mode==='lostEdit')await done(1);else await card(1).locator('.note').filter({hasText:'未拿到创建返回的模板 ID'}).waitFor();
     assert.equal(created.length,1);assert.equal(edited.length,mode==='lostEdit'?1:0);
    } else if(mode==='changed'||mode==='shop') {
     changed=true;if(mode==='shop')await page.evaluate(()=>localStorage.setItem('agentseller-mall-info-id','999'));
@@ -307,4 +318,4 @@ async function scenario(browser,mode) {
  }catch(e){await page.screenshot({path:'/tmp/temu-fail-'+mode+'.png'});console.error(mode,errors,await el('panel').innerText());console.error(await page.locator('canvas').evaluateAll(nodes=>nodes.map(n=>({rect:n.getBoundingClientRect().toJSON(),parent:n.parentElement.getBoundingClientRect().toJSON()}))));throw e;}
  finally{release();holdNext();releaseFirst();releaseSecond();releaseThird();await page.close();}
 }
-(async()=>{const browser=await chromium.launch({channel:'chrome',headless:true});try{for(const mode of (process.env.TEMU_REGION_CASES?.split(',')||['bulkPage','bulkAll','bulkFour','bulkStop','bulkLimit','bulkDimensions','bulkDuplicate','bulkLostEdit','textBatchFlow','textConcurrent','textLostEdit','textChangedCode','textFontMissing','textDraft','textSubmit','textScale','textMismatch','textStart','textNormal','textLocal','textDimensions','textDuplicate','textPages','concurrent','concurrentFailure','concurrentShop','sameProductLock','queueLimit','normal','compact','pipeline','pages','stop','limit','readDelay','bound','legacy','lostAdd','lostEdit','changed','shop','missing']))await scenario(browser,mode);}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});
+(async()=>{const browser=await chromium.launch({channel:'chrome',headless:true});try{for(const mode of (process.env.TEMU_REGION_CASES?.split(',')||['receiptLegacy','receiptFailure','receiptUnknown','bulkPage','bulkAll','bulkFour','bulkStop','bulkLimit','bulkDimensions','bulkDuplicate','bulkLostEdit','textBatchFlow','textConcurrent','textLostEdit','textChangedCode','textFontMissing','textDraft','textSubmit','textScale','textMismatch','textStart','textNormal','textLocal','textDimensions','textDuplicate','textPages','concurrent','concurrentFailure','concurrentShop','sameProductLock','queueLimit','normal','compact','pipeline','pages','stop','limit','readDelay','bound','legacy','lostAdd','lostEdit','changed','shop','missing']))await scenario(browser,mode);}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TEMU 批量设置定制区域
 // @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
-// @version      1.5.0
+// @version      1.5.1
 // @description  图片三款框选，文字 JSON 每页三十款预览、本页或全部提交，文字后台可选二至四款并发，线上第 2 张图，不修改库存。
 // @match        https://agentseller.temu.com/goods/*
 // @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-custom-region.user.js
@@ -21,7 +21,7 @@
   const shop = () => localStorage.getItem('agentseller-mall-info-id');
   const onList = () => /^\/goods\/list\/?$/.test(location.pathname);
   const bindingPath = 'product/customization/template/';
-  const version = typeof GM_info === 'undefined' ? '1.5.0' : GM_info.script.version;
+  const version = typeof GM_info === 'undefined' ? '1.5.1' : GM_info.script.version;
   let mall, scanning=false, timer, completed=0;
   const queue = new Map(), ignored = new Set();
   const check = (ok, msg) => { if (!ok) throw new Error(msg); };
@@ -33,15 +33,18 @@
     guard();
     return new Promise((resolve,reject) => {
       const x = new XMLHttpRequest();
-      const fail = (msg,limited=false) => {const error=new Error(label + ' · ' + String(msg).slice(0,180));error.rateLimited=limited||/太频繁|过于频繁|操作频繁|请求频繁|频率限制|限流/.test(String(msg));reject(error);};
+      const fail = (msg,limited=false,kind='response') => {
+        const error=new Error(label + ' · ' + String(msg).slice(0,180));error.rateLimited=limited||/太频繁|过于频繁|操作频繁|请求频繁|频率限制|限流/.test(String(msg));
+        const data=x.response;error.diagnostic={path,label,kind,httpStatus:x.status||0,errorCode:data?.errorCode??data?.error_code??null,errorMsg:String(msg).slice(0,2000),success:typeof data?.success==='boolean'?data.success:null,templateId:data?.result?.templateId??null,time:Date.now()};reject(error);
+      };
       x.open('POST',path);
       x.setRequestHeader('mallid',mall);
       const form = body instanceof FormData;
       if (!form) x.setRequestHeader('Content-Type','application/json');
       x.responseType = 'json';
       x.timeout = form ? 60000 : 20000;
-      x.ontimeout = () => fail('超时');
-      x.onerror = x.onabort = () => fail('连接中断');
+      x.ontimeout = () => fail('超时',false,'timeout');
+      x.onerror = () => fail('连接中断',false,'network');x.onabort = () => fail('请求中断',false,'abort');
       x.onload = () => {
         const data = x.response;
         if (x.status < 200 || x.status >= 300 || !data || data.success === false ||
@@ -91,11 +94,18 @@
   const key = id => 'temu_custom_region_v1:'+mall+':'+id;
   const pending = id => JSON.parse(localStorage.getItem(key(id)) || 'null');
   function record(id,entry) {
-    localStorage.setItem(key(id),JSON.stringify({...entry,time:Date.now()}));
+    entry.time??=Date.now();localStorage.setItem(key(id),JSON.stringify(entry));
+  }
+  function pendingMessage(entry){
+    return entry.phase+'待核对'+(!validId(entry.templateId)?' · 未拿到模板 ID，不能自动恢复':'，请点复查绑定')+(entry.failure?' · 原错误 '+entry.failure.message:' · 旧记录未保存原错误');
+  }
+  function saveFailure(id,entry,error){
+    entry.failure={message:String(error.message).slice(0,2200),phase:entry.phase,time:Date.now(),...(error.diagnostic?{request:error.diagnostic}:{})};record(id,entry);
   }
   async function verify(id,entry) {
     const skus = await bindings(id);
     guard();
+    check(validId(entry.templateId),'未拿到创建返回的模板 ID，当前 '+skus.filter(s=>attached(s).length).length+'/'+skus.length+' 个尺码有绑定，无法确认原创建结果；保留回执，勿重复提交');
     check(validId(entry.templateId) && entry.ids===ids(skus) && skus.every(s=>attached(s).length===1 && String(attached(s)[0])===String(entry.templateId)), '尚未确认全部尺码绑定，请到平台核对，勿重复保存');
     if(entry.mode==='text')await verifyTextTemplate(entry);
   }
@@ -181,7 +191,7 @@
     const entry={skc:+item.row.productSkcId,ids:ids(skus),phase:'创建模板',mode:item.mode,...(item.mode==='text'?{textTemplate:{templateType:3,surfaces}}:{})};
     progress(item,'正在创建模板…'); record(productId,entry);
     const created=await api('customization/template/add',{productId,surfaces,templateType:3},entry.phase);
-    check(validId(created?.templateId),'未返回有效模板 ID');
+    if(!validId(created?.templateId)){const error=new Error('未返回有效模板 ID');error.diagnostic={path:'/visage-agent-seller/customization/template/add',kind:'response-model',success:true,templateId:created?.templateId??null,time:Date.now()};throw error;}
     entry.templateId=created.templateId; entry.phase='绑定前复查'; record(productId,entry);
     if(item.mode==='text'){progress(item,'正在核对文字模板内容…');await verifyTextTemplate(entry);}
     const latest=await bindings(productId);
@@ -657,7 +667,7 @@
   function undo(item) {if(!editable(item)||!item.undo.length)return;const old=item.undo.pop();if(item.mode==='text'){item.boxes=old.boxes;item.textSettings=old.settings;}else item.boxes=old;item.selected=item.boxes.length-1;item.message='';refreshItem(item);}
   function remove(item) {if(!editable(item)||item.selected<0)return;remember(item,item.boxes.slice());item.boxes.splice(item.selected,1);if(item.mode==='text')item.textSettings.splice(item.selected,1);item.selected=item.boxes.length-1;item.message='';refreshItem(item);}
   function tools(item,node) {
-    node.innerHTML='<div class="row tools mode-tools"><select data-role="mode" aria-label="定制类型" hidden><option value="image">图片定制</option><option value="text">文字定制</option></select><button data-action="apply-text" hidden>重新应用导入</button></div><div class="boxes"></div><div class="row tools"><select data-role="background" aria-label="选择背景图"></select><button data-action="undo">撤销</button><button data-action="remove">删框</button><button data-action="zoom">放大</button><span class="spacer"></span><button data-action="save" class="primary">提交</button><button data-action="retry" hidden>重试读取</button><button data-action="verify" hidden>复查绑定</button></div><div class="text-options" hidden><select data-role="region" aria-label="文字区域"></select><span>DynaPuff</span><label>颜色<input type="color" data-field="color"></label><label>对齐<select data-field="align"><option value="center">居中</option><option value="left">左对齐</option><option value="right">右对齐</option></select></label><label>字数<input type="number" min="1" step="1" data-field="maxLength"></label><label><input type="checkbox" data-field="required">必填</label><div class="row"><label>X<input type="number" data-field="x" min="0" step="1"></label><label>Y<input type="number" data-field="y" min="0" step="1"></label><label>宽<input type="number" data-field="width" min="1" step="1"></label><label>高<input type="number" data-field="height" min="1" step="1"></label></div><small></small></div>';
+    node.innerHTML='<div class="row tools mode-tools"><select data-role="mode" aria-label="定制类型" hidden><option value="image">图片定制</option><option value="text">文字定制</option></select><button data-action="apply-text" hidden>重新应用导入</button></div><div class="boxes"></div><div class="row tools"><select data-role="background" aria-label="选择背景图"></select><button data-action="undo">撤销</button><button data-action="remove">删框</button><button data-action="zoom">放大</button><span class="spacer"></span><button data-action="save" class="primary">提交</button><button data-action="retry" hidden>重试读取</button><button data-action="verify" hidden>复查绑定</button><button data-action="receipt" hidden>导出回执</button></div><div class="text-options" hidden><select data-role="region" aria-label="文字区域"></select><span>DynaPuff</span><label>颜色<input type="color" data-field="color"></label><label>对齐<select data-field="align"><option value="center">居中</option><option value="left">左对齐</option><option value="right">右对齐</option></select></label><label>字数<input type="number" min="1" step="1" data-field="maxLength"></label><label><input type="checkbox" data-field="required">必填</label><div class="row"><label>X<input type="number" data-field="x" min="0" step="1"></label><label>Y<input type="number" data-field="y" min="0" step="1"></label><label>宽<input type="number" data-field="width" min="1" step="1"></label><label>高<input type="number" data-field="height" min="1" step="1"></label></div><small></small></div>';
     const select=node.querySelector('[data-role=background]');
     if(node===$('zoom-tools'))node.querySelector('[data-action=zoom]').hidden=true;
     select.onchange=()=>changeImage(item,+select.value);
@@ -669,6 +679,7 @@
     node.querySelector('[data-action=zoom]').onclick=()=>enlarge(item);node.querySelector('[data-action=save]').onclick=()=>save(item);
     node.querySelector('[data-action=retry]').onclick=()=>{item.stage='loading';item.message='';prepare(item);update(item);};
     node.querySelector('[data-action=verify]').onclick=()=>recheck(item);
+    node.querySelector('[data-action=receipt]').onclick=()=>exportReceipt(item);
     item.toolsets.add(node);populateImages(item,node);
   }
   function populateImages(item,node) {
@@ -698,6 +709,7 @@
       saveBtn.textContent=item.stage==='queued'?'后台保存中':item.stage==='done'?'已核实':'提交';
       node.querySelector('[data-action=retry]').hidden=item.stage!=='error'||!!pending(item.productId);
       node.querySelector('[data-action=verify]').hidden=item.stage!=='check';
+      node.querySelector('[data-action=receipt]').hidden=!pending(item.productId);
     }
   }
   function addCard(row) {
@@ -711,13 +723,23 @@
     $('grid').append(card);editor(item,card.querySelector('.stage'));tools(item,card.querySelector('.card-tools'));update(item);prepare(item);return item;
   }
   function prepare(item) {if(!item.preparing){item.preparing=true;prepQueue.push(item);void pump();}}
+  async function restorePending(item,entry){
+    item.stage='check';item.message=pendingMessage(entry);
+    const surface=entry.mode==='text'?entry.textTemplate?.surfaces?.[0]:null;if(!surface)return;
+    try{
+      item.mode='text';item.images=[null,surface.baseImage.imageUrl];item.index=1;item.skus=item.row.productSkuSummaries||[];item.img=await loadImage(surface.baseImage.imageUrl);guard();
+      item.boxes=surface.regions.map(r=>({x:r.position.x,y:r.position.y,width:r.dimension.width,height:r.dimension.height}));
+      item.textSettings=surface.regions.map(r=>{const e=r.elements[0],c=r.textColorList[0];return {font:'DynaPuff',color:'#'+[c.red,c.green,c.blue].map(n=>n.toString(16).padStart(2,'0')).join('').toUpperCase(),align:{1:'left',2:'center',3:'right'}[e.textAlign],maxLength:e.lengthLimit,required:e.require};});
+      item.selected=0;for(const node of item.toolsets)populateImages(item,node);
+    }catch(e){item.message=pendingMessage(entry)+' · 预览读取失败 '+e.message;}
+  }
   async function pump() {
     while(readers<3 && prepQueue.length) {
       const item=prepQueue.shift();readers++;
       void (async()=>{
         try {
           guard();const entry=pending(item.productId);
-          if(entry){item.stage='check';item.message=entry.phase+'待核对，请点复查绑定';return;}
+          if(entry){await restorePending(item,entry);return;}
           const data=await inspect(item.row);guard();
           if(data.skus.some(s=>attached(s).length)){item.stage='skipped';item.message='已有区域绑定，已跳过';ignored.add(item.productId);return;}
           Object.assign(item,data);item.index=1;
@@ -827,7 +849,7 @@
   }
   async function runJob(id,item) {
     try{await lockedTask(id,()=>submit(item));completed++;if(item.bulk)item.bulk.success++;textOutcomes.set(id,'done');item.source.stage='done';item.source.message='全部尺码区域已核实';latest='SPU '+id+' · 已核实';}
-    catch(e){const entry=pending(id),hint=entry?entry.phase+'待核对，点复查绑定':'未提交模板，可重试读取';if(item.bulk)item.bulk.failed++;item.source.stage=entry?'check':'error';item.source.message=hint+' · '+e.message;problems.set(id,item.source.message);report();latest='SPU '+id+' · '+hint;
+    catch(e){const entry=pending(id),hint=entry?entry.phase+'待核对，点复查绑定':'未提交模板，可重试读取';let storageError='';if(entry)try{saveFailure(id,entry,e);}catch(error){storageError=' · 原错误留存失败 '+error.message;}if(item.bulk)item.bulk.failed++;item.source.stage=entry?'check':'error';item.source.message=hint+' · '+e.message+storageError;problems.set(id,item.source.message);report();latest='SPU '+id+' · '+hint;
       if(e.rateLimited&&item.mode==='text'){dispatchPaused=true;stopBulk('平台限流，已停止后续提交，待核对商品请复查');for(const [waitingId,waiting] of jobs)if(waiting.mode==='text'&&!activeJobs.has(waitingId)){jobs.delete(waitingId);ignored.delete(waitingId);waiting.source.stage='ready';waiting.source.message='限流暂停，本款未开始';update(waiting.source);}}
     }
     finally{activeJobs.delete(id);jobs.delete(id);update(item.source);progress();drain();void feedBulk();finishBulk();}
@@ -842,6 +864,9 @@
       }
       jobs.set(item.productId,snapshot(item));item.stage='queued';item.message='已入队，可继续框选其他款';ignored.add(item.productId);problems.delete(item.productId);report();if(zoomItem===item){zoom.close();closeZoom();}if(item.mode==='image'){discard(item);fill();}drain();progress();
     }catch(e){item.message=e.message;update(item);}
+  }
+  function exportReceipt(item){
+    try{const entry=pending(item.productId);check(entry,'没有待核对记录');const data={version,mallId:mall,productId:item.productId,receipt:entry},url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'})),link=document.createElement('a');link.href=url;link.download='定制回执-'+item.productId+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){item.message=e.message;update(item);}
   }
   async function recheck(item) {
     if(item.stage!=='check')return;item.stage='loading';item.message='正在复查绑定';update(item);
