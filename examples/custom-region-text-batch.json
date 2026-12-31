@@ -1,26 +1,20 @@
 {
-  "schemaVersion": 1,
-  "items": [
+  "version": 1,
+  "coordinate_unit": "pixel",
+  "products": [
     {
-      "skcExtCode": "TEXT-001",
-      "baseImage": {
-        "carouselIndex": 2,
-        "width": 1200,
-        "height": 1000
-      },
-      "regions": [
-        {
-          "x": 350,
-          "y": 450,
-          "width": 500,
-          "height": 160,
-          "font": "DynaPuff",
-          "color": "#000000",
-          "align": "center",
-          "maxLength": 15,
-          "required": true
-        }
-      ]
+      "skc": "TEXT-001",
+      "type": "text",
+      "region": {"x": 419, "y": 356, "width": 196, "height": 88},
+      "color": "#E2C6FF",
+      "font": "DynaPuff",
+      "alignment": "center",
+      "maxLength": 15,
+      "required": true,
+      "image_width": 1024,
+      "image_height": 1024,
+      "base_image": "001/02_白底图.png",
+      "carousel_index": 2
     }
   ]
 }

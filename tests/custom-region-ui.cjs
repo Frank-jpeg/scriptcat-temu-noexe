@@ -14,13 +14,13 @@ async function scenario(browser,mode) {
  page.setDefaultTimeout(5500);
  let release,holdNext,releaseFirst,releaseSecond,releaseThird,paused=false,more=false,changed=false,full=false,readers=0,maxReaders=0,signatures=0;
  const firstGate=new Promise(r=>releaseFirst=r),secondGate=new Promise(r=>releaseSecond=r),thirdGate=new Promise(r=>releaseThird=r);
- const concurrent=['concurrent','concurrentFailure','concurrentShop'].includes(mode);
+ const concurrent=['concurrent','concurrentFailure','concurrentShop','textConcurrent'].includes(mode);
  const started=[],finished=[],inflight=new Set();let maxInflight=0;
  const gate=new Promise(r=>release=r),nextGate=new Promise(r=>holdNext=r);
  const errors=[],writes=[],created=[],edited=[],queried=[],masks=[],assignments=new Map();
  page.on('pageerror',e=>errors.push(e.message));
  page.on('dialog',d=>d.accept());
- const image=Buffer.from(await page.evaluate(()=>{const c=document.createElement('canvas');c.width=1200;c.height=1000;const x=c.getContext('2d');x.fillStyle='white';x.fillRect(0,0,1200,1000);return c.toDataURL().split(',')[1];}),'base64');
+ const image=Buffer.from(await page.evaluate(mode=>{const c=document.createElement('canvas');c.width=1200;c.height=mode==='textScale'?1200:1000;const x=c.getContext('2d');x.fillStyle='white';x.fillRect(0,0,1200,1000);return c.toDataURL().split(',')[1];},mode),'base64');
  await page.route('**/*',async route=>{
   const req=route.request(),url=new URL(req.url()),p=url.pathname;
   if(url.origin===cdn.slice(0,-1))return route.fulfill({contentType:'image/png',body:image,headers:{'Access-Control-Allow-Origin':'*'}});
@@ -36,7 +36,7 @@ async function scenario(browser,mode) {
    let rows;
    if(body.productIds){
     if(concurrent||mode==='queueLimit'){const jobId=body.productIds[0];started.push(jobId);inflight.add(jobId);maxInflight=Math.max(maxInflight,inflight.size);}
-    rows=body.productIds.map(row);
+    rows=body.productIds.map(row);if(mode==='textChangedCode')rows=rows.map(r=>({...r,extCode:'CHANGED'}));
    }
    else {
     queried.push(body.page);
@@ -47,10 +47,18 @@ async function scenario(browser,mode) {
      rows=Array.from({length:Math.max(0,Math.min(50,total-start+1))},(_,i)=>row(start+i));
      return ok({pageItems:rows,total});
     }
-    rows=(mode==='queueLimit'?Array.from({length:11},(_,i)=>i+1):[1,2,3,4,5,6]).map(row);if(more)rows.push(row(7));
+    rows=(mode==='textBatchFlow'?Array.from({length:33},(_,i)=>i+1):mode==='queueLimit'?Array.from({length:11},(_,i)=>i+1):[1,2,3,4,5,6]).map(row);if(more)rows.push(row(7));
    }
    if(mode==='textDuplicate')rows=rows.map(r=>r.productId===2?{...r,extCode:'HH-1'}:r);
    return ok({pageItems:rows,total:rows.length});
+  }
+  if(p.endsWith('/customization/template/font/batchQuery'))return ok({list:mode==='textFontMissing'?[]:[{fontId:8873213465,fontName:'DynaPuff',fontUrl:cdn+'font.ttf'}]});
+  if(p.endsWith('/customization/template/query')&&!p.endsWith('/product/customization/template/query')){
+   const item=created.find(x=>100+x.productId===body.templateId);if(!item)return route.abort();
+   const actual=JSON.parse(JSON.stringify(item));delete actual.productId;
+   for(const region of actual.surfaces[0].regions){region.fontList=region.fontIdList.map(fontId=>({fontId,fontName:'DynaPuff'}));delete region.fontIdList;}
+   if(mode==='textMismatch')actual.surfaces[0].regions[0].textColorList[0].red++;
+   return ok(actual);
   }
   if(p.endsWith('/product/query')){
    readers++;maxReaders=Math.max(maxReaders,readers);
@@ -73,7 +81,7 @@ async function scenario(browser,mode) {
    if(concurrent){await (id===1?firstGate:id===2?secondGate:thirdGate);if(mode==='concurrentFailure'&&id===1){inflight.delete(id);return route.abort();}}
    if(mode==='lostAdd')return route.abort();return ok({templateId:100+id});
   }
-  if(p.endsWith('/customization/template/edit')){edited.push(body);assignments.set(id,100+id);if(mode==='lostEdit')return route.abort();return ok({});}
+  if(p.endsWith('/customization/template/edit')){edited.push(body);assignments.set(id,100+id);if(mode==='lostEdit'||mode==='textLostEdit')return route.abort();return ok({});}
   if(p.includes('/sales/stock/'))writes.push(p);
   else errors.push('unexpected '+p);
   return route.abort();
@@ -83,16 +91,53 @@ async function scenario(browser,mode) {
  const action=(id,name)=>card(id).locator('[data-action="'+name+'"]');
  const ready=id=>card(id).locator('canvas').waitFor();
  const done=n=>el('stats').filter({hasText:'后台 0　进行中 0　等待 0　已核实 '+n}).waitFor();
- async function open(){const previousQueries=queried.length;await page.goto('https://agentseller.temu.com/goods/list');await page.evaluate(()=>localStorage.setItem('agentseller-mall-info-id','321'));await page.addScriptTag({path:file});await el('launch').click();assert.equal(queried.length,previousQueries);assert.equal(await page.locator('.card').count(),0);assert(await el('all').isDisabled());await el(mode==='textStart'?'mode-text':'mode-image').click();assert.equal(queried.length,previousQueries);await el('all').click();}
+ async function open(){const previousQueries=queried.length;await page.goto('https://agentseller.temu.com/goods/list');await page.evaluate(()=>localStorage.setItem('agentseller-mall-info-id','321'));await page.addScriptTag({path:file});await el('launch').click();assert.equal(queried.length,previousQueries);assert.equal(await page.locator('.card').count(),0);assert(await el('all').isDisabled());await el(['textStart','textBatchFlow'].includes(mode)?'mode-text':'mode-image').click();assert.equal(queried.length,previousQueries);if(mode!=='textBatchFlow')await el('all').click();}
  async function draw(id,x=.1,y=.2,x2=.3,y2=.4,canvas=card(id).locator('canvas')) {
+  await canvas.scrollIntoViewIfNeeded();
   const r=await canvas.boundingBox();await page.mouse.move(r.x+r.width*x,r.y+r.height*y);await page.mouse.down();await page.mouse.move(r.x+r.width*x2,r.y+r.height*y2,{steps:4});await page.mouse.up();
  }
  try {
-  await open();await page.waitForFunction(()=>document.querySelector('#temu-custom-region').shadowRoot.querySelectorAll('.card').length===3);
+  await open();
+  if(mode==='textBatchFlow'){
+   const products=Array.from({length:30},(_,i)=>({skc:'HH-'+(i+4),type:'text',image_width:1200,image_height:1000,region:{x:100+i,y:200,width:400,height:200},font:'DynaPuff',color:i%2?'#FFFFFF':'#A62B63',alignment:'center',required:true,base_image:'reference/02_白底图.png',carousel_index:2}));
+   await el('text-json').setInputFiles({name:'batch30.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({version:1,coordinate_unit:'pixel',products}))});
+   await el('status').filter({hasText:'文字批次已导入 30 款'}).waitFor();assert.equal(queried.length,0);assert.equal(await page.locator('#temu-custom-region .card').count(),0);
+   await el('all').click();await ready(4);await ready(5);await ready(6);await el('import-summary').filter({hasText:'已匹配 30'}).waitFor();
+   assert.deepEqual(await page.locator('#temu-custom-region .card').evaluateAll(nodes=>nodes.map(n=>Number(n.dataset.id))),[4,5,6]);
+   assert.equal(await card(4).locator('[data-field=x]').inputValue(),'100');assert.equal(await card(5).locator('[data-field=x]').inputValue(),'101');assert.equal(await card(4).locator('[data-field=color]').inputValue(),'#a62b63');assert.equal(await card(5).locator('[data-field=color]').inputValue(),'#ffffff');
+   const retained=await card(5).boundingBox();assert.equal(created.length+edited.length+signatures,0);await action(4,'save').click();await ready(7);await done(1);
+   assert.equal(await card(7).locator('[data-field=x]').inputValue(),'103');assert.equal(await card(5).locator('[data-field=x]').inputValue(),'101');const after=await card(5).boundingBox();assert(Math.abs(retained.x-after.x)<2);assert.deepEqual(created.map(x=>x.productId),[4]);assert.equal(edited.length,1);
+   const downloaded=page.waitForEvent('download');await el('export-text').click();const saved=JSON.parse(fs.readFileSync(await (await downloaded).path(),'utf8'));assert.equal(saved.items.length,30);assert.equal(saved.items[0].baseImage.carouselIndex,2);assert.equal(saved.items[0].regions[0].color,'#A62B63');
+   assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);console.log('通过',mode);return;
+  }
+  await page.waitForFunction(()=>document.querySelector('#temu-custom-region').shadowRoot.querySelectorAll('.card').length===3);
   if(mode==='textStart'){
-   await ready(1);await ready(2);assert.equal(await card(1).locator('[data-role=mode]').inputValue(),'text');await draw(1);assert(await action(1,'save').isDisabled());
+   await ready(1);await ready(2);assert.equal(await card(1).locator('[data-role=mode]').inputValue(),'text');await draw(1);assert(await action(1,'save').isEnabled());
    await el('mode-image').click();assert.match(await card(1).locator('.boxes').innerText(),/区域 0/);await draw(1);await el('mode-text').click();assert.match(await card(1).locator('.boxes').innerText(),/区域 1/);await el('mode-image').click();assert.match(await card(1).locator('.boxes').innerText(),/区域 1/);
    await action(1,'save').click();await done(1);await el('close').click();const n=queried.length;await el('launch').click();assert.equal(queried.length,n);assert.equal(created.length,1);
+  }else if(['textSubmit','textScale','textMismatch','textLostEdit','textChangedCode','textFontMissing','textConcurrent'].includes(mode)){
+   await ready(1);await ready(2);await ready(3);await el('mode-text').click();
+   const size=mode==='textScale'?1024:1200,height=mode==='textScale'?1024:1000;
+   const data={version:1,coordinate_unit:'pixel',products:[{skc:'HH-1',type:'text',image_width:size,image_height:height,region:{x:100,y:200,width:400,height:200},color:'#E2C6FF',font:'DynaPuff',alignment:'center',required:false,base_image:'never/read/from/disk.png',carousel_index:2,transform:{x:99,y:99,width:10,height:10}}]};
+   if(mode==='textConcurrent')data.products=[1,2,3,4,5,6].map(id=>({...data.products[0],skc:'HH-'+id,color:['#E2C6FF','#A62B63','#FFFFFF'][id%3],region:{x:100*id,y:100,width:50,height:60}}));
+   await el('text-json').setInputFiles({name:'real.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
+   if(mode==='textFontMissing'){await card(1).locator('.note').filter({hasText:'未返回唯一 DynaPuff'}).waitFor();assert(await action(1,'save').isDisabled());assert.equal(created.length+edited.length+signatures,0);assert.deepEqual(errors,[]);console.log('通过',mode);return;}
+   await card(1).locator('.note').filter({hasText:'文字区域已导入'}).waitFor();assert(await action(1,'save').isEnabled());assert(await card(1).locator('[data-role=background]').isDisabled());
+   if(mode==='textScale'){assert.equal(await card(1).locator('[data-field=x]').inputValue(),'117');assert.equal(await card(1).locator('[data-field=y]').inputValue(),'234');assert.match(await card(1).locator('.note').innerText(),/等比例换算/);}
+   if(mode==='textConcurrent'){
+    await card(2).locator('.note').filter({hasText:'文字区域已导入'}).waitFor();await card(3).locator('.note').filter({hasText:'文字区域已导入'}).waitFor();
+    await action(1,'save').click();await action(2,'save').click();await action(3,'save').click();await el('stats').filter({hasText:'后台 3　进行中 2　等待 1'}).waitFor();await el('background').filter({hasText:'SPU 1 · 正在创建模板'}).filter({hasText:'SPU 2 · 正在创建模板'}).waitFor();assert.equal(maxInflight,2);assert.equal(created.length,2);await el('mode-image').click();
+    releaseSecond();await el('background').filter({hasText:'SPU 3 · 正在创建模板'}).waitFor();releaseFirst();releaseThird();await done(3);
+    assert.equal(created.length,3);for(const item of created){const r=item.surfaces[0].regions[0];assert.equal(r.elements[0].type,2);assert.equal(r.position.x,100*item.productId);assert.equal(r.fontIdList[0],8873213465);assert.equal(r.textColorList[0].red,[226,166,255][item.productId%3]);}assert.equal(maxInflight,2);assert.equal(edited.length,3);assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);console.log('通过',mode);return;
+   }
+   await action(1,'save').click();
+   if(mode==='textLostEdit'){
+    await el('issues').filter({hasText:'异常 1 款'}).waitFor();assert(await page.evaluate(()=>!!localStorage.getItem('temu_custom_region_v1:321:1')));await el('problems').locator('summary').click();await el('log').locator('button').click();await action(1,'verify').waitFor();await action(1,'verify').click();await done(1);assert.equal(created.length,1);assert.equal(edited.length,1);assert.equal(await page.evaluate(()=>localStorage.getItem('temu_custom_region_v1:321:1')),null);assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);console.log('通过',mode);return;
+   }
+   if(mode==='textChangedCode'){await el('issues').filter({hasText:'异常 1 款'}).waitFor();assert.equal(created.length+edited.length+signatures,0);assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);console.log('通过',mode);return;}
+   if(mode==='textMismatch'){await done(0);assert.equal(edited.length,0);assert(await page.evaluate(()=>!!localStorage.getItem('temu_custom_region_v1:321:1')));await el('issues').filter({hasText:'异常 1 款'}).waitFor();}
+   else {await done(1);assert.equal(edited.length,1);assert.equal(created[0].surfaces[0].regions[0].elements[0].type,2);assert.deepEqual(created[0].surfaces[0].regions[0].fontIdList,[8873213465]);assert.deepEqual(created[0].surfaces[0].regions[0].textColorList,[{red:226,green:198,blue:255}]);assert.equal(created[0].surfaces[0].regions[0].elements[0].lengthLimit,15);assert.equal(created[0].surfaces[0].regions[0].elements[0].require,false);assert.equal(created[0].surfaces[0].baseImage.imageUrl,cdn+'1-2.png');}
+   assert.equal(created.length,1);assert.equal(masks.length,1);
   }else if(mode.startsWith('text')) {
    await ready(1);await ready(2);await draw(1);await el('mode-text').click();
    const entry={skcExtCode:'HH-1',baseImage:{width:1200,height:1000,carouselIndex:2},regions:[{x:100,y:200,width:400,height:200,color:'#123abc'}]};
@@ -101,26 +146,24 @@ async function scenario(browser,mode) {
    if(mode==='textLocal'){delete entry.baseImage.carouselIndex;entry.baseImage.path='images/base.png';}
    if(mode==='textPages')entry.skcExtCode='HH-53';
    const importJSON=async data=>el('text-json').setInputFiles({name:'batch.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
-   await importJSON(batch);await el('status').filter({hasText:'文字批次已导入'}).waitFor();if(mode!=='textPages')await action(1,'apply-text').click();
+   await importJSON(batch);
+   if(mode==='textLocal'){await el('status').filter({hasText:'JSON 导入失败'}).waitFor();assert.equal(await el('text-folder').count(),0);assert.equal(created.length,0);assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);console.log('通过',mode);return;}
+   await el('status').filter({hasText:'文字批次已导入'}).waitFor();if(mode!=='textPages')await action(1,'apply-text').click();
    if(mode==='textDuplicate'){
     await el('import-summary').filter({hasText:'重复 1'}).waitFor();await card(1).locator('.note').filter({hasText:'未唯一匹配'}).waitFor();assert.equal(await card(1).locator('[data-role=mode]').inputValue(),'text');assert.match(await card(1).locator('.boxes').innerText(),/区域 1/);assert.equal(created.length+edited.length,0);
    }else if(mode==='textPages'){
-    await el('import-summary').filter({hasText:'已匹配 1'}).waitFor();await el('spu').fill('53');await el('find').click();await ready(53);await card(53).locator('.note').filter({hasText:'文字区域已导入'}).waitFor();assert.equal(await card(53).locator('[data-role=mode]').inputValue(),'text');assert.equal(await card(53).locator('[data-field=x]').inputValue(),'100');assert.deepEqual(queried,[1,2]);assert(await action(53,'save').isDisabled());
+    await el('import-summary').filter({hasText:'已匹配 1'}).waitFor();await el('spu').fill('53');await el('find').click();await ready(53);await card(53).locator('.note').filter({hasText:'文字区域已导入'}).waitFor();assert.equal(await card(53).locator('[data-role=mode]').inputValue(),'text');assert.equal(await card(53).locator('[data-field=x]').inputValue(),'100');assert.deepEqual(queried,[1,2]);assert(await action(53,'save').isEnabled());
    }else if(mode==='textDimensions'){
     await card(1).locator('.note').filter({hasText:'实际尺寸与 JSON'}).waitFor();assert.equal(await card(1).locator('[data-role=mode]').inputValue(),'text');assert(await action(1,'save').isDisabled());assert.match(await card(1).locator('.boxes').innerText(),/区域 1/);await el('mode-image').click();assert.match(await card(1).locator('.boxes').innerText(),/区域 1/);
    }else{
-    let folder;
-    if(mode==='textLocal'){
-     await card(1).locator('.note').filter({hasText:'未找到底图'}).waitFor();folder=fs.mkdtempSync('/tmp/temu-text-');fs.mkdirSync(path.join(folder,'images'));fs.writeFileSync(path.join(folder,'images/base.png'),image);await el('text-folder').setInputFiles(folder);await action(1,'apply-text').click();
-    }
     await card(1).locator('.note').filter({hasText:'文字区域已导入'}).waitFor();await ready(1);
-    assert.equal(await card(1).locator('[data-role=mode]').inputValue(),'text');assert.equal(await card(1).locator('[data-field=x]').inputValue(),'100');assert.equal(await card(1).locator('[data-field=maxLength]').inputValue(),'15');assert.equal(await card(1).locator('[data-field=align]').inputValue(),'center');assert(await card(1).locator('[data-field=required]').isChecked());assert.equal(await card(1).locator('[data-field=color]').inputValue(),'#123abc');assert(await action(1,'save').isDisabled());
+    assert.equal(await card(1).locator('[data-role=mode]').inputValue(),'text');assert.equal(await card(1).locator('[data-field=x]').inputValue(),'100');assert.equal(await card(1).locator('[data-field=maxLength]').inputValue(),'15');assert.equal(await card(1).locator('[data-field=align]').inputValue(),'center');assert(await card(1).locator('[data-field=required]').isChecked());assert.equal(await card(1).locator('[data-field=color]').inputValue(),'#123abc');assert(await action(1,'save').isEnabled());
     await card(1).locator('[data-field=x]').fill('150');await card(1).locator('[data-field=x]').blur();assert.equal(await card(1).locator('[data-field=x]').inputValue(),'150');
     await card(1).locator('[data-field=maxLength]').fill('22');await card(1).locator('[data-field=maxLength]').blur();await card(1).locator('[data-field=align]').selectOption('right');await card(1).locator('[data-field=required]').uncheck();
     await action(1,'zoom').click();assert.equal(await el('zoom').locator('[data-field=x]').inputValue(),'150');assert.equal(await el('zoom').locator('[data-field=maxLength]').inputValue(),'22');assert.equal(await el('zoom').locator('[data-field=align]').inputValue(),'right');assert.equal(await el('zoom').locator('[data-field=required]').isChecked(),false);await el('zoom-close').click();
     const downloaded=page.waitForEvent('download');await el('export-text').click();const saved=JSON.parse(fs.readFileSync(await (await downloaded).path(),'utf8'));
-    assert.equal(saved.items[0].regions[0].x,150);assert.equal(saved.items[0].regions[0].maxLength,22);assert.equal(saved.items[0].regions[0].required,false);assert.equal(saved.items[0].regions[0].align,'right');if(mode==='textLocal')assert.equal(saved.items[0].baseImage.path,'images/base.png');
-    await card(1).locator('canvas').focus();await page.keyboard.press('Enter');await card(1).locator('.note').filter({hasText:'文字接口字段尚未确认'}).waitFor();assert.equal(created.length+edited.length+signatures,0);assert.equal(masks.length,0);
+    assert.equal(saved.items[0].regions[0].x,150);assert.equal(saved.items[0].regions[0].maxLength,22);assert.equal(saved.items[0].regions[0].required,false);assert.equal(saved.items[0].regions[0].align,'right');
+    assert.equal(created.length+edited.length+signatures,0);assert.equal(masks.length,0);
     await el('mode-image').click();assert.match(await card(1).locator('.boxes').innerText(),/区域 1/);await el('mode-text').click();assert.equal(await card(1).locator('[data-field=x]').inputValue(),'150');
     await importJSON(batch);await card(1).locator('.note').filter({hasText:'当前微调保留'}).waitFor();assert.equal(await card(1).locator('[data-field=x]').inputValue(),'150');await action(1,'apply-text').click();await card(1).locator('.note').filter({hasText:'文字区域已导入'}).waitFor();assert.equal(await card(1).locator('[data-field=x]').inputValue(),'100');
     await draw(1,.6,.5,.8,.7);assert.match(await card(1).locator('.boxes').innerText(),/区域 2/);await card(1).locator('[data-field=color]').fill('#778899');await card(1).locator('[data-field=color]').blur();await card(1).locator('[data-role=region]').selectOption('0');assert.equal(await card(1).locator('[data-field=color]').inputValue(),'#778899');
@@ -128,10 +171,10 @@ async function scenario(browser,mode) {
     await importJSON({schemaVersion:1,items:[{...entry,regions:[{...entry.regions[0],color:'red'}]}]});await el('status').filter({hasText:'JSON 导入失败'}).waitFor();assert.equal(await card(1).locator('[data-field=x]').inputValue(),'100');assert.match(await el('import-summary').innerText(),/文字批次 1 款/);
     await page.screenshot({path:'/tmp/temu-'+mode+'.png'});
     if(mode==='textDraft'){
-     await el('next').click();await ready(4);const exported=page.waitForEvent('download');await el('export-text').click();const kept=JSON.parse(fs.readFileSync(await (await exported).path(),'utf8'));assert.equal(kept.items[0].regions.length,2);assert.equal(kept.items[0].regions[0].color,'#778899');
+     await el('mode-image').click();await el('next').click();await ready(4);await el('mode-text').click();const exported=page.waitForEvent('download');await el('export-text').click();const kept=JSON.parse(fs.readFileSync(await (await exported).path(),'utf8'));assert.equal(kept.items[0].regions.length,2);assert.equal(kept.items[0].regions[0].color,'#778899');
      await el('spu').fill('1');await el('find').click();await ready(1);await card(1).locator('.note').filter({hasText:'文字区域已导入'}).waitFor();assert.match(await card(1).locator('.boxes').innerText(),/区域 2/);assert.equal(await card(1).locator('[data-field=color]').inputValue(),'#778899');
     }
-    await el('mode-image').click();if(mode==='textDraft')await draw(1);await action(1,'save').click();await done(1);assert.equal(created.length,1);assert.equal(edited.length,1);if(folder)fs.rmSync(folder,{recursive:true});
+    await el('mode-image').click();if(mode==='textDraft')await draw(1);await action(1,'save').click();await done(1);assert.equal(created.length,1);assert.equal(edited.length,1);
    }
   } else if(concurrent) {
    await ready(1);await ready(2);await ready(3);
@@ -231,4 +274,4 @@ async function scenario(browser,mode) {
  }catch(e){await page.screenshot({path:'/tmp/temu-fail-'+mode+'.png'});console.error(mode,errors,await el('panel').innerText());console.error(await page.locator('canvas').evaluateAll(nodes=>nodes.map(n=>({rect:n.getBoundingClientRect().toJSON(),parent:n.parentElement.getBoundingClientRect().toJSON()}))));throw e;}
  finally{release();holdNext();releaseFirst();releaseSecond();releaseThird();await page.close();}
 }
-(async()=>{const browser=await chromium.launch({channel:'chrome',headless:true});try{for(const mode of (process.env.TEMU_REGION_CASES?.split(',')||['textDraft','textStart','textNormal','textLocal','textDimensions','textDuplicate','textPages','concurrent','concurrentFailure','concurrentShop','sameProductLock','queueLimit','normal','compact','pipeline','pages','stop','limit','readDelay','bound','legacy','lostAdd','lostEdit','changed','shop','missing']))await scenario(browser,mode);}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});
+(async()=>{const browser=await chromium.launch({channel:'chrome',headless:true});try{for(const mode of (process.env.TEMU_REGION_CASES?.split(',')||['textBatchFlow','textConcurrent','textLostEdit','textChangedCode','textFontMissing','textDraft','textSubmit','textScale','textMismatch','textStart','textNormal','textLocal','textDimensions','textDuplicate','textPages','concurrent','concurrentFailure','concurrentShop','sameProductLock','queueLimit','normal','compact','pipeline','pages','stop','limit','readDelay','bound','legacy','lostAdd','lostEdit','changed','shop','missing']))await scenario(browser,mode);}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});
