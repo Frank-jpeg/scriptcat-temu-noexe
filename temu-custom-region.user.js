@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         TEMU 批量设置定制区域
 // @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
-// @version      1.4.0
-// @description  图片及文字定制区域，文字批次 JSON 按 SKC 货号导入，线上第 2 张白底图，DynaPuff 字体，横排三款独立提交，后台同时处理两款，不修改库存。
+// @version      1.5.0
+// @description  图片三款框选，文字 JSON 每页三十款预览、本页或全部提交，文字后台可选二至四款并发，线上第 2 张图，不修改库存。
 // @match        https://agentseller.temu.com/goods/*
 // @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-custom-region.user.js
 // @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-custom-region.user.js
@@ -21,7 +21,7 @@
   const shop = () => localStorage.getItem('agentseller-mall-info-id');
   const onList = () => /^\/goods\/list\/?$/.test(location.pathname);
   const bindingPath = 'product/customization/template/';
-  const version = typeof GM_info === 'undefined' ? '1.4.0' : GM_info.script.version;
+  const version = typeof GM_info === 'undefined' ? '1.5.0' : GM_info.script.version;
   let mall, scanning=false, timer, completed=0;
   const queue = new Map(), ignored = new Set();
   const check = (ok, msg) => { if (!ok) throw new Error(msg); };
@@ -33,7 +33,7 @@
     guard();
     return new Promise((resolve,reject) => {
       const x = new XMLHttpRequest();
-      const fail = msg => reject(new Error(label + ' · ' + String(msg).slice(0,180)));
+      const fail = (msg,limited=false) => {const error=new Error(label + ' · ' + String(msg).slice(0,180));error.rateLimited=limited||/太频繁|过于频繁|操作频繁|请求频繁|频率限制|限流/.test(String(msg));reject(error);};
       x.open('POST',path);
       x.setRequestHeader('mallid',mall);
       const form = body instanceof FormData;
@@ -46,7 +46,7 @@
         const data = x.response;
         if (x.status < 200 || x.status >= 300 || !data || data.success === false ||
             (path.startsWith('/visage-agent-seller/') && data.success !== true)) {
-          fail(data?.errorMsg || data?.error_msg || 'HTTP ' + x.status + '，回执异常');
+          fail(data?.errorMsg || data?.error_msg || 'HTTP ' + x.status + '，回执异常',x.status===429);
         } else resolve(data);
       };
       x.send(form ? body : JSON.stringify(body));
@@ -177,7 +177,7 @@
     const mask=await uploadMask(img,boxes);
     const regions=textRegions||boxes.map(({x,y,width,height})=>({position:{x,y},dimension:{width,height},elements:[{require:true,type:1,maxSize:15728640}]}));
     const surfaces=[{baseImage:{imageUrl:images[index]},maskImage:{imageUrl:mask},regions}];
-    guard(); check(!pending(productId),'已有待核对记录');
+    guard();check(item.mode!=='text'||!dispatchPaused,'平台限流，尚未创建模板');check(!pending(productId),'已有待核对记录');
     const entry={skc:+item.row.productSkcId,ids:ids(skus),phase:'创建模板',mode:item.mode,...(item.mode==='text'?{textTemplate:{templateType:3,surfaces}}:{})};
     progress(item,'正在创建模板…'); record(productId,entry);
     const created=await api('customization/template/add',{productId,surfaces,templateType:3},entry.phase);
@@ -186,7 +186,7 @@
     if(item.mode==='text'){progress(item,'正在核对文字模板内容…');await verifyTextTemplate(entry);}
     const latest=await bindings(productId);
     check(ids(latest)===entry.ids && !latest.some(s=>attached(s).length),'尺码或已有绑定发生变化，未覆盖');
-    guard(); progress(item,'正在绑定所有尺码…'); entry.phase='绑定尺码'; record(productId,entry);
+    guard();check(item.mode!=='text'||!dispatchPaused,'平台限流，模板已创建，请复查绑定');progress(item,'正在绑定所有尺码…'); entry.phase='绑定尺码'; record(productId,entry);
     const editSkuCustomizationTmplList=skus.map(s=>({productSkuId:s.productSkuId,templateIds:[entry.templateId]}));
     await api(bindingPath+'edit',{productId,editSkuCustomizationTmplList},entry.phase);
     progress(item,'正在回读绑定结果…');
@@ -317,6 +317,10 @@
     header,nav,footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;background:white;border-bottom:1px solid #e2eaed}header b{font-size:18px}.spacer{flex:1}
     small,.muted{font-size:12px;color:#667d87}#spu{width:140px}#range{font-size:12px;color:#667d87}#status{font-size:13px;color:#08766f}#stats{color:#08766f;font-weight:600}
     #grid{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:minmax(400px,1fr);gap:10px;padding:10px}
+    #grid.text-grid{grid-template-columns:repeat(5,minmax(0,1fr));grid-template-rows:none;grid-auto-rows:510px;align-content:start}
+    .text-grid .card{grid-column:auto!important;grid-row:auto!important;padding:8px}.text-grid .stage{min-height:150px}.text-grid .text-options small{display:none}.text-grid .text-options input[type=number]{width:45px}.text-grid .note{height:36px;overflow:auto}
+    @media(max-width:1200px){#grid.text-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+    @media(max-width:900px){#grid.text-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
     .card{display:flex;flex-direction:column;background:white;border:1px solid #dce6e9;border-radius:10px;padding:10px;min-width:0;min-height:0}.card[data-stage=done]{border-color:#63b29f}.card[data-stage=error],.card[data-stage=check]{border-color:#d6907a}
     .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.title{font-weight:600}.name{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:#647983;font-size:12px;margin:3px 0}.note{font-size:12px;min-height:20px;color:#08766f}.bad{color:#b43d22!important}
     .stage{flex:1;min-height:120px;display:grid;place-items:center;background:#edf3f4;position:relative;margin:6px 0;border-radius:7px;overflow:hidden}
@@ -329,7 +333,7 @@
     footer{border-top:1px solid #e2eaed;border-bottom:0;font-size:12px}#background{color:#08766f}#log{max-height:90px;overflow:auto}#problems{color:#a03d23}
     #zoom{width:98vw;height:97vh}.zoom-stage{flex:1;height:auto;margin:10px;min-height:180px}#zoom-tools{padding:10px 16px;background:white}.hint{font-size:12px;color:#607982}
     @media(max-height:720px){header,nav,footer{padding:6px 14px}.import-nav{padding:4px 14px}}
-    @media(max-width:600px){#grid{grid-template-columns:1fr;grid-template-rows:repeat(3,minmax(400px,1fr))}.card{grid-column:1!important;grid-row:auto!important}}
+    @media(max-width:600px){#grid,#grid.text-grid{grid-template-columns:1fr;grid-template-rows:none;grid-auto-rows:minmax(400px,1fr)}.card{grid-column:1!important;grid-row:auto!important}}
     </style>
     <button id="launch" class="primary" hidden>定制区域</button>
     <dialog id="panel" aria-label="批量设置定制区域">
@@ -337,7 +341,8 @@
       <nav><button id="mode-image" class="mode-button">图片定制</button><button id="mode-text" class="mode-button">文字定制</button><button id="all">开始扫描全部商品</button><button id="stop" hidden>停止扫描</button><button id="refresh">刷新最新 50 条</button><button id="next">下一组 3 款</button>
         <input id="spu" placeholder="输入 SPU ID" inputmode="numeric"><button id="find">查找</button><span id="range"></span>
       </nav>
-      <nav class="import-nav"><button id="import-text">导入文字 JSON</button><input id="text-json" type="file" accept=".json,application/json" hidden><button id="export-text" hidden>导出文字 JSON</button><button id="clear-text" hidden>清除文字批次</button><span class="hint">默认第 2 张图 · 后台同时处理 2 款 · 不改库存 · 文字取线上第 2 张图</span><details id="import-report" hidden><summary id="import-summary"></summary><div id="import-lines"></div></details></nav>
+      <nav class="import-nav"><button id="import-text">导入文字 JSON</button><input id="text-json" type="file" accept=".json,application/json" hidden><button id="export-text" hidden>导出文字 JSON</button><button id="clear-text" hidden>清除文字批次</button><span id="mode-hint" class="hint">默认第 2 张图 · 不改库存</span><details id="import-report" hidden><summary id="import-summary"></summary><div id="import-lines"></div></details></nav>
+      <nav id="text-bulk" hidden><button id="submit-page" class="primary">提交本页 0 款</button><button id="submit-all" class="primary">全部提交 0 款</button><label>同时处理 <select id="text-concurrency"><option value="2">2 款</option><option value="3" selected>3 款</option><option value="4">4 款</option></select></label><button id="stop-bulk" hidden>停止后续提交</button><span id="bulk-status" class="hint">文字每页最多 30 款 · 全部提交仅包含当前 JSON 已扫描匹配的商品</span></nav>
 
       <div id="grid"></div>
       <footer><span id="status">正在准备商品…</span><span class="spacer"></span><span id="background"></span><details id="problems" hidden><summary id="issues"></summary><div id="log"></div></details></footer>
@@ -347,7 +352,9 @@
   document.body.appendChild(host);
   const panel=$('panel'), zoom=$('zoom');
   const cards=new Map(), jobs=new Map(), problems=new Map(), activeJobs=new Set();
-  const maxActiveJobs=2, maxJobs=8;
+  const maxJobs=8, pageSize=()=>selectedMode==='text'?30:3;
+  let textConcurrency=3, bulk=null, bulkLoading=0, dispatchPaused=false;
+  const textOutcomes=new Map();
   let selectedMode=null, scanStarted=false, selectingMode=false;
   let importedText=new Map(), batchSerial=0, textReportStamp='';
   const scannedRows=new Map(), textDrafts=new Map();
@@ -355,11 +362,85 @@
   const prepQueue=[];
   const editable=item=>item.stage==='ready' && !item.drag;
   function status(msg,bad=false) { $('status').textContent=msg; $('status').classList.toggle('bad',bad); }
+  function textReady(item){
+    if(!item||item.mode!=='text'||!editable(item)||!item.img||!item.boxes.length||overlaps(item.boxes)||item.textError||!officialFont||pending(item.productId))return false;
+    const config=importedText.get(String(item.row.extCode||'').trim());
+    if(!config||item.importSerial!==batchSerial||textBatch.matches(config,Array.from(scannedRows.values())).length!==1)return false;
+    try{textPlatform.regions(item.boxes,item.textSettings,officialFont.fontId);return true;}catch(e){return false;}
+  }
+  function bulkCandidates(all){
+    if(selectedMode!=='text'||!importedText.size)return [];
+    if(!all)return Array.from(cards.values()).filter(textReady).map(i=>i.row);
+    const byCode=new Map(),result=[];for(const row of scannedRows.values()){const code=String(row.extCode||'').trim();if(!byCode.has(code))byCode.set(code,[]);byCode.get(code).push(row);}
+    for(const config of importedText.values()){
+      const found=byCode.get(config.code)||[];if(found.length!==1)continue;
+      const row=found[0],id=+row.productId,item=cards.get(id);
+      if(!validId(id)||reason(row)||row.productSemiManaged||pending(id)||jobs.has(id)||textOutcomes.has(id)||problems.has(id)||(item&&!textReady(item)))continue;
+      result.push(row);
+    }return result;
+  }
+  function snapshot(item){return {...item,boxes:item.boxes.map(b=>({...b})),textSettings:item.textSettings.map(t=>({...t})),source:item,message:'等待处理'};}
+  function startBulk(all){
+    try{
+      guard();check(!bulk&&!scanning&&!selectingMode&&!Array.from(cards.values()).some(i=>i.drag||i.stage==='loading'),'请等待扫描或读图完成');
+      const rows=bulkCandidates(all);check(rows.length,'没有可提交的文字商品');check(!dispatchPaused||!jobs.size,'限流后请等后台结束再重新提交');
+      dispatchPaused=false;bulk={total:rows.length,remaining:new Map(),success:0,failed:0,stopped:false};
+      for(const row of rows){
+        const id=+row.productId,item=cards.get(id),code=String(row.extCode).trim(),config=importedText.get(code),draft=textDrafts.get(code);
+        bulk.remaining.set(id,{row:{...row},config:JSON.parse(JSON.stringify(draft?.serial===batchSerial?{...config,base:draft.base,regions:draft.regions}:config)),item:item?snapshot(item):null});
+        if(item){item.stage='batch';item.message='已加入本次批量提交';update(item);}
+      }
+      status((all?'全部':'本页')+'文字提交已开始，共 '+rows.length+' 款');void feedBulk();controls();
+    }catch(e){status(e.message,true);}
+  }
+  function stopBulk(message='已停止后续提交，正在处理的商品继续完成'){
+    if(!bulk)return;bulk.stopped=true;bulk.stopReason=message;
+    for(const [id,item] of jobs)if(item.bulk===bulk&&!activeJobs.has(id)){jobs.delete(id);ignored.delete(id);queue.set(id,item.row);item.source.stage='ready';item.source.message='未开始提交';update(item.source);}
+    for(const [id] of bulk.remaining){const item=cards.get(id);if(item?.stage==='batch'){item.stage='ready';item.message='未开始提交';update(item);}}
+    bulk.remaining.clear();status(message,true);finishBulk();controls();
+  }
+  function finishBulk(){
+    if(!bulk||bulk.remaining.size||bulkLoading||Array.from(jobs.values()).some(i=>i.bulk===bulk))return;
+    $('bulk-status').textContent='本次 '+bulk.total+' 款 · 已核实 '+bulk.success+' · 异常 '+bulk.failed+' · 未执行 '+(bulk.total-bulk.success-bulk.failed)+(bulk.stopped?' · '+bulk.stopReason:'');
+    status($('bulk-status').textContent,bulk.failed>0||bulk.stopped);bulk=null;controls();
+  }
+  async function loadBulkItem(task){
+    const data=await inspect(task.row);guard();check(!data.skus.some(s=>attached(s).length),'已有区域绑定，未覆盖');
+    check(data.images[1],'没有第 2 张图');const img=await loadImage(data.images[1]);await ensureTextFont();guard();
+    const config=textBatch.resize(task.config,img.naturalWidth,img.naturalHeight);
+    return {...data,img,index:1,mode:'text',boxes:config.regions.map(({x,y,width,height})=>({x,y,width,height})),textSettings:config.regions.map(({font,color,align,maxLength,required})=>({font,color,align,maxLength,required})),source:{stage:'queued',message:''},message:'等待处理'};
+  }
+  async function feedBulk(){
+    const current=bulk;if(!current)return;
+    while(!current.stopped&&current.remaining.size&&jobs.size+bulkLoading<maxJobs&&bulkLoading<3){
+      const [id,task]=current.remaining.entries().next().value;current.remaining.delete(id);bulkLoading++;
+      void (async()=>{
+        try{
+          const item=task.item||await loadBulkItem(task);guard();check(!current.stopped,'本款尚未开始，批量任务已停止');check(!jobs.has(id)&&!pending(id),'正在保存或待核对，未重发');
+          item.bulk=current;jobs.set(id,item);queue.delete(id);ignored.add(id);problems.delete(id);item.source.stage='queued';item.source.message='后台保存中';update(item.source);drain();
+        }catch(e){
+          const source=cards.get(id);if(current.stopped){if(source?.stage==='batch'){source.stage='ready';source.message='未开始提交';update(source);}}
+          else {current.failed++;problems.set(id,'未提交模板 · '+e.message);if(source){source.stage='error';source.message=e.message;update(source);}report();if(e.rateLimited){dispatchPaused=true;stopBulk('平台限流，已停止后续提交，待核对商品请复查');}}
+        }finally{bulkLoading--;progress();void feedBulk();finishBulk();}
+      })();
+    }finishBulk();
+  }
+  $('submit-page').onclick=()=>startBulk(false);$('submit-all').onclick=()=>startBulk(true);$('stop-bulk').onclick=()=>stopBulk();
+  $('text-concurrency').onchange=()=>{if(!jobs.size&&!bulk){textConcurrency=+[2,3,4].find(n=>n===+$('text-concurrency').value)||3;controls();}};
   function controls() {
     $('stats').textContent='待处理 '+(queue.size+Array.from(cards.values()).filter(i=>!['done','skipped'].includes(i.stage)).length)+'　后台 '+jobs.size+'　进行中 '+activeJobs.size+'　等待 '+(jobs.size-activeJobs.size)+'　已核实 '+completed;
-    for(const id of ['all','refresh','find']) $(id).disabled=selectingMode||!selectedMode || (id==='refresh'&&!scanStarted) || scanning || shop()!==mall;
-    for(const mode of ['image','text']){$('mode-'+mode).classList.toggle('primary',selectedMode===mode);$('mode-'+mode).setAttribute('aria-pressed',String(selectedMode===mode));$('mode-'+mode).disabled=scanning||selectingMode||Array.from(cards.values()).some(i=>i.stage==='loading');}
-    $('stop').hidden=!scanning; $('next').disabled=!queue.size || !!Array.from(cards.values()).find(i=>i.drag);
+    for(const id of ['all','refresh','find']) $(id).disabled=!!bulk||selectingMode||!selectedMode || (id==='refresh'&&!scanStarted) || scanning || shop()!==mall;
+    for(const mode of ['image','text']){$('mode-'+mode).classList.toggle('primary',selectedMode===mode);$('mode-'+mode).setAttribute('aria-pressed',String(selectedMode===mode));$('mode-'+mode).disabled=!!bulk||scanning||selectingMode||Array.from(cards.values()).some(i=>i.stage==='loading');}
+    $('stop').hidden=!scanning; $('next').textContent=selectedMode==='text'?'下一页 30 款':'下一组 3 款';$('next').disabled=!!bulk||!queue.size || !!Array.from(cards.values()).find(i=>i.drag||i.stage==='loading');
+    $('grid').classList.toggle('text-grid',selectedMode==='text');$('text-bulk').hidden=selectedMode!=='text';
+    $('mode-hint').textContent=selectedMode==='text'?'文字取线上第 2 张图 · 每页 30 款 · 同时处理 '+textConcurrency+' 款 · 不改库存':'默认第 2 张图 · 后台同时处理 2 款 · 不改库存';
+    const pageCount=bulkCandidates(false).length,allCount=bulkCandidates(true).length;
+    $('submit-page').textContent='提交本页 '+pageCount+' 款';$('submit-all').textContent='全部提交 '+allCount+' 款';
+    const busy=!!bulk||scanning||selectingMode||shop()!==mall||!!Array.from(cards.values()).find(i=>i.drag||i.stage==='loading');
+    $('submit-page').disabled=busy||!pageCount;$('submit-all').disabled=busy||!allCount;
+    $('stop-bulk').hidden=!bulk;$('text-concurrency').disabled=!!bulk||!!jobs.size;
+    $('import-text').disabled=!!bulk;$('clear-text').disabled=!!bulk;
+    if(bulk)$('bulk-status').textContent='本次 '+bulk.total+' 款 · 已核实 '+bulk.success+' · 异常 '+bulk.failed+' · 未开始 '+bulk.remaining.size+(bulk.stopped?' · 已停止后续提交':'');
     for(const i of cards.values()) update(i);
     reportText();
   }
@@ -466,7 +547,7 @@
   }
   async function importTextFile(file) {
     try{
-      guard();check(file&&file.size<=5*1024*1024,'请选择小于等于 5 MB 的批次 JSON');
+      guard();check(!bulk,'批量提交中，请等本次结束再导入');check(file&&file.size<=5*1024*1024,'请选择小于等于 5 MB 的批次 JSON');
       const parsed=textBatch.parse(JSON.parse((await file.text()).replace(/^\uFEFF/,'')));guard();
       check(!Array.from(cards.values()).some(i=>i.drag),'请先完成当前拖动');
       importedText=parsed;batchSerial++;
@@ -500,7 +581,7 @@
       link.href=url;link.download='文字定制批次-调整后.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status('文字 JSON 已导出，包含当前已应用批次的微调');
     }catch(e){status('文字 JSON 导出失败 · '+e.message,true);}
   };
-  $('clear-text').onclick=()=>{if(!confirm('清除导入批次？现有框选保留。'))return;importedText=new Map();textDrafts.clear();batchSerial++;rebuildQueue();controls();status('文字批次已清除，当前框选保留');};
+  $('clear-text').onclick=()=>{if(bulk||!confirm('清除导入批次？现有框选保留。'))return;importedText=new Map();textDrafts.clear();batchSerial++;rebuildQueue();controls();status('文字批次已清除，当前框选保留');};
   function report() {
     $('problems').hidden=!problems.size; $('issues').textContent='异常 '+problems.size+' 款';$('log').replaceChildren();
     for(const [id,msg] of problems) {const line=document.createElement('div');line.textContent='SPU '+id+' · '+msg+' ';const button=document.createElement('button');button.textContent='查看并处理';button.onclick=()=>{$('spu').value=id;void scan('find');};line.append(button);$('log').append(line);}
@@ -613,7 +694,7 @@
       node.querySelector('[data-action=remove]').disabled=!editable(item)||item.selected<0;
       node.querySelector('[data-action=zoom]').disabled=!item.img || !!item.drag;
       const textConfig=importedText.get(String(item.row.extCode||'').trim());
-      const saveBtn=node.querySelector('[data-action=save]');saveBtn.disabled=(item.mode==='text'&&(item.textError||!officialFont||(textConfig&&item.importSerial!==batchSerial)))||!editable(item)||!item.boxes.length||clash||jobs.size>=maxJobs||shop()!==mall;
+      const saveBtn=node.querySelector('[data-action=save]');saveBtn.disabled=!!bulk||(item.mode==='text'&&(dispatchPaused||item.textError||!officialFont||(textConfig&&item.importSerial!==batchSerial)))||!editable(item)||!item.boxes.length||clash||jobs.size>=maxJobs||shop()!==mall;
       saveBtn.textContent=item.stage==='queued'?'后台保存中':item.stage==='done'?'已核实':'提交';
       node.querySelector('[data-action=retry]').hidden=item.stage!=='error'||!!pending(item.productId);
       node.querySelector('[data-action=verify]').hidden=item.stage!=='check';
@@ -621,9 +702,9 @@
   }
   function addCard(row) {
     const item={row,productId:+row.productId,boxes:[],undo:[],selected:-1,index:1,stage:'loading',message:'',mode:'image',modeStates:{},textSettings:[],views:new Set(),toolsets:new Set(),skus:[]};
-    item.slot=[0,1,2].find(n=>!Array.from(cards.values()).some(i=>i.slot===n));
+    item.slot=Array.from({length:pageSize()},(_,n)=>n).find(n=>!Array.from(cards.values()).some(i=>i.slot===n));
     cards.set(item.productId,item);
-    const card=document.createElement('section');card.className='card';card.dataset.id=item.productId;card.style.gridColumn=item.slot+1;card.style.gridRow=1;
+    const card=document.createElement('section');card.className='card';card.dataset.id=item.productId;card.style.gridColumn=item.slot%3+1;card.style.gridRow=1;
     card.innerHTML='<div class="title"></div><div class="name"></div><div class="note"></div><div class="stage"><div class="empty"></div></div><div class="card-tools"></div>';
     item.card=card;item.note=card.querySelector('.note');item.empty=card.querySelector('.empty');
     card.querySelector('.title').textContent='SPU '+item.productId;card.querySelector('.name').textContent=[row.extCode,row.productName].filter(Boolean).join(' · ');card.querySelector('.name').title=card.querySelector('.name').textContent;
@@ -670,7 +751,7 @@
       if(validId(id)&&!cards.has(id)&&!jobs.has(id)&&!ignored.has(id)&&modeMatches(row)&&(!reason(row)||pending(id)))queue.set(id,row);
     }controls();
   }
-  function fill() {if(!panel.open)return;for(const [id,row] of queue){if(cards.size>=3)break;queue.delete(id);if(!jobs.has(id)&&modeMatches(row))addCard(row);}controls();}
+  function fill() {if(!panel.open||bulk)return;for(const [id,row] of queue){if(cards.size>=pageSize())break;queue.delete(id);if(!jobs.has(id)&&!ignored.has(id)&&modeMatches(row))addCard(row);}controls();}
   function discard(item) {
     const state=item.mode==='text'?modeState(item):item.modeStates.text;
     if(state?.img&&state.importSerial===batchSerial){
@@ -679,6 +760,7 @@
     }
     for(const v of item.views)v.observer.disconnect();cards.delete(item.productId);item.card.remove();}
   function nextGroup() {
+    if(bulk)return;
     if(Array.from(cards.values()).some(i=>i.drag))return;
     if(Array.from(cards.values()).some(i=>i.stage==='ready'&&i.boxes.length)&&!confirm('下一组会丢弃尚未提交的框选，继续吗？'))return;
     if(zoom.open)zoom.close();
@@ -704,7 +786,7 @@
           const existing=cards.get(+value);
           if(existing){existing.card.scrollIntoView({block:'nearest'});status('该款已在面板');return;}
           const why=reason(rows[0]);check(!why||pending(+value),why+'，已跳过');
-          if(cards.size>=3){const free=Array.from(cards.values()).find(i=>!i.drag && (['done','skipped','error','check'].includes(i.stage)||(i.stage==='ready'&&!i.boxes.length)));check(free,'当前 3 款都有未保存内容，请先提交或切到下一组');discard(free);}
+          if(cards.size>=pageSize()){const free=Array.from(cards.values()).find(i=>!i.drag && (['done','skipped','error','check'].includes(i.stage)||(i.stage==='ready'&&!i.boxes.length)));check(free,'当前 '+pageSize()+' 款都有未保存内容，请先提交或切到下一页');discard(free);}
           ignored.delete(+value);queue.delete(+value);addCard(rows[0]);status('已定位 SPU '+value);return;
         }
         for(const row of result.pageItems) {const id=+row.productId;if(!validId(id)||cards.has(id)||jobs.has(id)||ignored.has(id)||queue.has(id))continue;if((reason(row)&&!pending(id))||!modeMatches(row))continue;queue.set(id,row);}
@@ -717,46 +799,57 @@
     finally{scanning=false;controls();}
   }
   function stopPolling(){clearInterval(timer);timer=null;}
-  function poll(){stopPolling();timer=setInterval(()=>{if(scanStarted&&selectedMode&&panel.open&&!document.hidden&&!scanning&&shop()===mall)void scan('latest');},30000);}
+  function poll(){stopPolling();timer=setInterval(()=>{if(!bulk&&scanStarted&&selectedMode&&panel.open&&!document.hidden&&!scanning&&shop()===mall)void scan('latest');},30000);}
   async function selectMode(mode){
-    if(scanning||selectingMode)return;selectingMode=true;selectedMode=mode;controls();
+    if(bulk||scanning||selectingMode)return;selectingMode=true;selectedMode=mode;
+    if(mode==='image'&&cards.size>3){
+      if(zoom.open)zoom.close();const items=Array.from(cards.values()),priority=i=>(i.modeStates.image?.boxes.length?2:0)+(String(i.productId)===$('spu').value.trim()?1:0);
+      const keep=new Set(items.slice().sort((a,b)=>priority(b)-priority(a)).slice(0,3));for(const item of items)if(!keep.has(item))discard(item);
+      Array.from(cards.values()).forEach((item,n)=>{item.slot=n;item.card.style.gridColumn=n+1;});
+    }
+    controls();
     try{for(const item of cards.values())if(editable(item))await switchMode(item,mode);
-      rebuildQueue();status((mode==='image'?'图片定制':'文字定制')+'已选择'+(scanStarted?'，当前框选分别保留':'，点开始扫描加载商品'));
+      rebuildQueue();fill();status((mode==='image'?'图片定制':'文字定制')+'已选择'+(scanStarted?'，当前框选分别保留':'，点开始扫描加载商品'));
     }finally{selectingMode=false;controls();}
   }
   $('mode-image').onclick=()=>void selectMode('image');$('mode-text').onclick=()=>void selectMode('text');
   $('all').onclick=()=>scan('all');$('refresh').onclick=()=>scan('latest');$('find').onclick=()=>scan('find');$('stop').onclick=()=>{stopped=true;status('当前页返回后停止扫描');};$('next').onclick=nextGroup;
   async function lockedTask(id,work) {if(!navigator.locks)return work();return navigator.locks.request(key(id),{ifAvailable:true},lock=>{check(lock,'其他标签页正在保存本款，请稍后核对');return work();});}
   function drain() {
+    const maxActiveJobs=Array.from(jobs.values()).some(i=>i.mode==='text')?textConcurrency:2;
     for(const [id,item] of jobs){
       if(activeJobs.size>=maxActiveJobs)break;
       if(activeJobs.has(id))continue;
+      if(dispatchPaused&&item.mode==='text')continue;
+      if(item.mode==='image'&&Array.from(activeJobs,id=>jobs.get(id)).filter(i=>i.mode==='image').length>=2)continue;
       activeJobs.add(id);progress(item,'正在开始…');void runJob(id,item);
     }
   }
   async function runJob(id,item) {
-    try{await lockedTask(id,()=>submit(item));completed++;item.source.stage='done';item.source.message='全部尺码区域已核实';latest='SPU '+id+' · 已核实';}
-    catch(e){const entry=pending(id),hint=entry?entry.phase+'待核对，点复查绑定':'未提交模板，可重试读取';item.source.stage=entry?'check':'error';item.source.message=hint+' · '+e.message;problems.set(id,item.source.message);report();latest='SPU '+id+' · '+hint;}
-    finally{activeJobs.delete(id);jobs.delete(id);update(item.source);progress();drain();}
+    try{await lockedTask(id,()=>submit(item));completed++;if(item.bulk)item.bulk.success++;textOutcomes.set(id,'done');item.source.stage='done';item.source.message='全部尺码区域已核实';latest='SPU '+id+' · 已核实';}
+    catch(e){const entry=pending(id),hint=entry?entry.phase+'待核对，点复查绑定':'未提交模板，可重试读取';if(item.bulk)item.bulk.failed++;item.source.stage=entry?'check':'error';item.source.message=hint+' · '+e.message;problems.set(id,item.source.message);report();latest='SPU '+id+' · '+hint;
+      if(e.rateLimited&&item.mode==='text'){dispatchPaused=true;stopBulk('平台限流，已停止后续提交，待核对商品请复查');for(const [waitingId,waiting] of jobs)if(waiting.mode==='text'&&!activeJobs.has(waitingId)){jobs.delete(waitingId);ignored.delete(waitingId);waiting.source.stage='ready';waiting.source.message='限流暂停，本款未开始';update(waiting.source);}}
+    }
+    finally{activeJobs.delete(id);jobs.delete(id);update(item.source);progress();drain();void feedBulk();finishBulk();}
   }
   function save(item) {
-    try{guard();check(['image','text'].includes(item.mode),'未知定制模式');check(editable(item)&&item.img&&item.boxes.length&&!overlaps(item.boxes),'请检查图片和框选区域');check(jobs.size<maxJobs,'后台已有 '+maxJobs+' 款（含正在处理），请等一款完成再提交');check(!jobs.has(item.productId)&&!pending(item.productId),'该款正在保存或待核对');
+    try{guard();check(!bulk&&(item.mode!=='text'||!dispatchPaused),'批量任务进行中或限流已暂停');check(['image','text'].includes(item.mode),'未知定制模式');check(editable(item)&&item.img&&item.boxes.length&&!overlaps(item.boxes),'请检查图片和框选区域');check(jobs.size<maxJobs,'后台已有 '+maxJobs+' 款（含正在处理），请等一款完成再提交');check(!jobs.has(item.productId)&&!pending(item.productId),'该款正在保存或待核对');
       if(item.mode==='text'){
         check(!item.textError,'文字配置读取失败，请重新应用导入');check(item.index===1&&officialFont,'文字底图或官方字体尚未准备好');
         const config=importedText.get(String(item.row.extCode||'').trim());
         if(config)check(item.importSerial===batchSerial&&textBatch.matches(config,Array.from(scannedRows.values())).length===1,'请重新应用当前批次并核对唯一 SKC 货号');
         textPlatform.regions(item.boxes,item.textSettings,officialFont.fontId);
       }
-      jobs.set(item.productId,{...item,boxes:item.boxes.map(b=>({...b})),textSettings:item.textSettings.map(t=>({...t})),source:item,message:'等待处理'});item.stage='queued';item.message='已入队，可继续框选其他款';ignored.add(item.productId);problems.delete(item.productId);report();if(zoomItem===item){zoom.close();closeZoom();}discard(item);fill();drain();progress();
+      jobs.set(item.productId,snapshot(item));item.stage='queued';item.message='已入队，可继续框选其他款';ignored.add(item.productId);problems.delete(item.productId);report();if(zoomItem===item){zoom.close();closeZoom();}if(item.mode==='image'){discard(item);fill();}drain();progress();
     }catch(e){item.message=e.message;update(item);}
   }
   async function recheck(item) {
     if(item.stage!=='check')return;item.stage='loading';item.message='正在复查绑定';update(item);
-    try{const entry=pending(item.productId);check(entry,'没有待核对记录');await lockedTask(item.productId,()=>verify(item.productId,entry));guard();localStorage.removeItem(key(item.productId));completed++;item.stage='done';item.message='绑定复查通过';problems.delete(item.productId);report();}
+    try{const entry=pending(item.productId);check(entry,'没有待核对记录');await lockedTask(item.productId,()=>verify(item.productId,entry));guard();localStorage.removeItem(key(item.productId));completed++;textOutcomes.set(item.productId,'done');item.stage='done';item.message='绑定复查通过';problems.delete(item.productId);report();}
     catch(e){item.stage='check';item.message=e.message;}
     controls();
   }
-  window.addEventListener('beforeunload',e=>{if(jobs.size){e.preventDefault();e.returnValue='';}});
+  window.addEventListener('beforeunload',e=>{if(jobs.size||bulk){e.preventDefault();e.returnValue='';}});
   panel.oncancel=e=>{if(Array.from(cards.values()).some(i=>i.drag))e.preventDefault();};
   panel.onclose=()=>{stopped=true;stopPolling();};$('close').onclick=()=>panel.close();
   $('launch').onclick=()=>{if(!validId(mall))mall=shop();$('shop').textContent='v'+version+'　店铺 '+(mall||'未识别');panel.showModal();fill();poll();controls();if(!scanStarted)status('先选择图片定制或文字定制，再点开始扫描');};

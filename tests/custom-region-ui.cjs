@@ -14,16 +14,18 @@ async function scenario(browser,mode) {
  page.setDefaultTimeout(5500);
  let release,holdNext,releaseFirst,releaseSecond,releaseThird,paused=false,more=false,changed=false,full=false,readers=0,maxReaders=0,signatures=0;
  const firstGate=new Promise(r=>releaseFirst=r),secondGate=new Promise(r=>releaseSecond=r),thirdGate=new Promise(r=>releaseThird=r);
- const concurrent=['concurrent','concurrentFailure','concurrentShop','textConcurrent'].includes(mode);
+ const bulkMode=mode.startsWith('bulk');
+ const concurrent=['concurrent','concurrentFailure','concurrentShop','textConcurrent'].includes(mode)||bulkMode;
  const started=[],finished=[],inflight=new Set();let maxInflight=0;
  const gate=new Promise(r=>release=r),nextGate=new Promise(r=>holdNext=r);
  const errors=[],writes=[],created=[],edited=[],queried=[],masks=[],assignments=new Map();
  page.on('pageerror',e=>errors.push(e.message));
  page.on('dialog',d=>d.accept());
  const image=Buffer.from(await page.evaluate(mode=>{const c=document.createElement('canvas');c.width=1200;c.height=mode==='textScale'?1200:1000;const x=c.getContext('2d');x.fillStyle='white';x.fillRect(0,0,1200,1000);return c.toDataURL().split(',')[1];},mode),'base64');
+ const squareImage=bulkMode?Buffer.from(await page.evaluate(()=>{const c=document.createElement('canvas');c.width=c.height=1200;return c.toDataURL().split(',')[1];}),'base64'):image;
  await page.route('**/*',async route=>{
   const req=route.request(),url=new URL(req.url()),p=url.pathname;
-  if(url.origin===cdn.slice(0,-1))return route.fulfill({contentType:'image/png',body:image,headers:{'Access-Control-Allow-Origin':'*'}});
+  if(url.origin===cdn.slice(0,-1))return route.fulfill({contentType:'image/png',body:mode==='bulkDimensions'&&p==='/40-2.png'?squareImage:image,headers:{'Access-Control-Allow-Origin':'*'}});
   if(p==='/goods/list')return route.fulfill({contentType:'text/html',body:'<html><body></body></html>'});
   if(p.endsWith('store_image')){
    const data=req.postDataBuffer();masks.push(data.subarray(data.indexOf(Buffer.from([137,80,78,71])),data.lastIndexOf(Buffer.from('IEND'))+8));
@@ -40,11 +42,11 @@ async function scenario(browser,mode) {
    }
    else {
     queried.push(body.page);
-    if(mode==='pages'||mode==='textPages'||mode==='stop'||mode==='limit') {
+    if(mode==='pages'||mode==='textPages'||mode==='stop'||mode==='limit'||bulkMode) {
      if(mode==='stop'&&body.page===2){paused=true;await gate;}
-     const total=mode==='limit'?10001:53;
+     const total=mode==='limit'?10001:bulkMode?65:53;
      const start=(body.page-1)*50+1;
-     rows=Array.from({length:Math.max(0,Math.min(50,total-start+1))},(_,i)=>row(start+i));
+     rows=Array.from({length:Math.max(0,Math.min(50,total-start+1))},(_,i)=>row(start+i));if(mode==='bulkDuplicate')rows=rows.map(r=>r.productId===65?{...r,extCode:'HH-1'}:r);
      return ok({pageItems:rows,total});
     }
     rows=(mode==='textBatchFlow'?Array.from({length:33},(_,i)=>i+1):mode==='queueLimit'?Array.from({length:11},(_,i)=>i+1):[1,2,3,4,5,6]).map(row);if(more)rows.push(row(7));
@@ -78,10 +80,11 @@ async function scenario(browser,mode) {
   if(p.endsWith('store_image'))return route.fulfill({json:{url:cdn+'mask.png'}});
   if(p.endsWith('/customization/template/add')){
    created.push(body);
+   if(mode==='bulkLimit'&&id===1)return route.fulfill({status:429,json:{success:false,errorMsg:'操作太频繁'}});
    if(concurrent){await (id===1?firstGate:id===2?secondGate:thirdGate);if(mode==='concurrentFailure'&&id===1){inflight.delete(id);return route.abort();}}
    if(mode==='lostAdd')return route.abort();return ok({templateId:100+id});
   }
-  if(p.endsWith('/customization/template/edit')){edited.push(body);assignments.set(id,100+id);if(mode==='lostEdit'||mode==='textLostEdit')return route.abort();return ok({});}
+  if(p.endsWith('/customization/template/edit')){edited.push(body);assignments.set(id,100+id);if(mode==='lostEdit'||mode==='textLostEdit'||mode==='bulkLostEdit'&&id===1){inflight.delete(id);return route.abort();}return ok({});}
   if(p.includes('/sales/stock/'))writes.push(p);
   else errors.push('unexpected '+p);
   return route.abort();
@@ -91,26 +94,55 @@ async function scenario(browser,mode) {
  const action=(id,name)=>card(id).locator('[data-action="'+name+'"]');
  const ready=id=>card(id).locator('canvas').waitFor();
  const done=n=>el('stats').filter({hasText:'后台 0　进行中 0　等待 0　已核实 '+n}).waitFor();
- async function open(){const previousQueries=queried.length;await page.goto('https://agentseller.temu.com/goods/list');await page.evaluate(()=>localStorage.setItem('agentseller-mall-info-id','321'));await page.addScriptTag({path:file});await el('launch').click();assert.equal(queried.length,previousQueries);assert.equal(await page.locator('.card').count(),0);assert(await el('all').isDisabled());await el(['textStart','textBatchFlow'].includes(mode)?'mode-text':'mode-image').click();assert.equal(queried.length,previousQueries);if(mode!=='textBatchFlow')await el('all').click();}
+ async function open(){const previousQueries=queried.length;await page.goto('https://agentseller.temu.com/goods/list');await page.evaluate(()=>localStorage.setItem('agentseller-mall-info-id','321'));await page.addScriptTag({path:file});await el('launch').click();assert.equal(queried.length,previousQueries);assert.equal(await page.locator('.card').count(),0);assert(await el('all').isDisabled());await el(bulkMode||['textStart','textBatchFlow'].includes(mode)?'mode-text':'mode-image').click();assert.equal(queried.length,previousQueries);if(mode!=='textBatchFlow'&&!bulkMode)await el('all').click();}
  async function draw(id,x=.1,y=.2,x2=.3,y2=.4,canvas=card(id).locator('canvas')) {
   await canvas.scrollIntoViewIfNeeded();
   const r=await canvas.boundingBox();await page.mouse.move(r.x+r.width*x,r.y+r.height*y);await page.mouse.down();await page.mouse.move(r.x+r.width*x2,r.y+r.height*y2,{steps:4});await page.mouse.up();
  }
  try {
   await open();
+  if(bulkMode){
+   const products=Array.from({length:65},(_,i)=>({skc:'HH-'+(i+1),type:'text',image_width:1200,image_height:1000,region:{x:100+i,y:200,width:400,height:200},font:'DynaPuff',color:i%2?'#FFFFFF':'#A62B63',alignment:'center',required:true,carousel_index:2}));
+   await el('text-json').setInputFiles({name:'bulk65.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({version:1,coordinate_unit:'pixel',products}))});
+   await el('status').filter({hasText:'文字批次已导入 65 款'}).waitFor();assert.equal(queried.length,0);await el('all').click();
+   await el('submit-page').filter({hasText:'提交本页 '+(mode==='bulkDuplicate'?29:30)+' 款'}).waitFor();await el('submit-all').filter({hasText:'全部提交 '+(mode==='bulkDuplicate'?63:65)+' 款'}).waitFor();await page.waitForFunction(()=>!document.querySelector('#temu-custom-region').shadowRoot.querySelector('#submit-page').disabled);
+   assert.equal(await page.locator('#temu-custom-region .card').count(),30);assert.deepEqual(queried,[1,2]);assert.equal(created.length,0);assert.equal(await el('text-concurrency').inputValue(),'3');
+   await card(2).locator('[data-field=x]').fill('222');await card(2).locator('[data-field=x]').blur();
+   if(mode==='bulkFour')await el('text-concurrency').selectOption('4');
+   await el(mode==='bulkPage'?'submit-page':'submit-all').click();
+   const cap=mode==='bulkFour'?4:3;
+   if(mode==='bulkLimit'){
+    await el('status').filter({hasText:'平台限流'}).waitFor();releaseFirst();releaseSecond();releaseThird();await page.waitForFunction(()=>!document.querySelector('#temu-custom-region').shadowRoot.querySelector('#stats').textContent.includes('进行中 1')&&document.querySelector('#temu-custom-region').shadowRoot.querySelector('#stats').textContent.includes('后台 0'));
+    assert(created.every(x=>x.productId<=3));assert.equal(edited.length,0);assert(await page.evaluate(()=>!!localStorage.getItem('temu_custom_region_v1:321:1')));assert.match(await el('bulk-status').innerText(),/未执行/);
+   }else {
+    await el('background').filter({hasText:'SPU '+cap+' · 正在创建模板'}).waitFor();assert.equal(maxInflight,cap);assert(await el('import-text').isDisabled());assert(await el('mode-image').isDisabled());
+    if(mode==='bulkStop'){await el('stop-bulk').click();}
+    releaseFirst();releaseSecond();releaseThird();
+    const count=mode==='bulkPage'?30:mode==='bulkStop'?cap:mode==='bulkDuplicate'?63:['bulkDimensions','bulkLostEdit'].includes(mode)?64:65;await done(count);assert.equal(created.length,mode==='bulkLostEdit'?65:count);assert.equal(edited.length,mode==='bulkLostEdit'?65:count);assert.equal(maxInflight,cap);assert.equal(new Set(created.map(x=>x.productId)).size,created.length);
+    assert.equal(created.find(x=>x.productId===2).surfaces[0].regions[0].position.x,222);
+    assert.equal(await page.locator('#temu-custom-region .card').count(),30);assert.match(await el('bulk-status').innerText(),new RegExp('已核实 '+count));
+    if(mode==='bulkPage'){assert(created.every(x=>x.productId<=30));await el('next').click();await el('submit-page').filter({hasText:'提交本页 30 款'}).waitFor();await page.waitForFunction(()=>!document.querySelector('#temu-custom-region').shadowRoot.querySelector('#submit-all').disabled);assert.match(await el('submit-all').innerText(),/35 款/);await el('submit-all').click();await done(65);assert.equal(created.length,65);assert.equal(new Set(created.map(x=>x.productId)).size,65);}
+    if(mode==='bulkStop'){assert.match(await el('bulk-status').innerText(),/未执行 62/);assert.equal(await el('import-text').isEnabled(),true);}
+    if(mode==='bulkDuplicate'){assert(created.every(x=>x.productId!==1&&x.productId!==65));assert.match(await el('import-summary').innerText(),/重复 1/);}
+    if(mode==='bulkDimensions'){assert(created.every(x=>x.productId!==40));assert.match(await el('bulk-status').innerText(),/异常 1/);await el('problems').locator('summary').click();assert.match(await el('log').innerText(),/SPU 40/);}
+    if(mode==='bulkLostEdit'){assert(await page.evaluate(()=>!!localStorage.getItem('temu_custom_region_v1:321:1')));await action(1,'verify').click();await done(65);assert.equal(created.length,65);assert.equal(edited.length,65);}
+    await page.screenshot({path:'/tmp/temu-'+mode+'-150.png'});
+   }
+   assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);console.log('通过',mode);return;
+  }
   if(mode==='textBatchFlow'){
    const products=Array.from({length:30},(_,i)=>({skc:'HH-'+(i+4),type:'text',image_width:1200,image_height:1000,region:{x:100+i,y:200,width:400,height:200},font:'DynaPuff',color:i%2?'#FFFFFF':'#A62B63',alignment:'center',required:true,base_image:'reference/02_白底图.png',carousel_index:2}));
    await el('text-json').setInputFiles({name:'batch30.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({version:1,coordinate_unit:'pixel',products}))});
    await el('status').filter({hasText:'文字批次已导入 30 款'}).waitFor();assert.equal(queried.length,0);assert.equal(await page.locator('#temu-custom-region .card').count(),0);
    await el('all').click();await ready(4);await ready(5);await ready(6);await el('import-summary').filter({hasText:'已匹配 30'}).waitFor();
-   assert.deepEqual(await page.locator('#temu-custom-region .card').evaluateAll(nodes=>nodes.map(n=>Number(n.dataset.id))),[4,5,6]);
+   assert.deepEqual(await page.locator('#temu-custom-region .card').evaluateAll(nodes=>nodes.map(n=>Number(n.dataset.id))),Array.from({length:30},(_,i)=>i+4));
    assert.equal(await card(4).locator('[data-field=x]').inputValue(),'100');assert.equal(await card(5).locator('[data-field=x]').inputValue(),'101');assert.equal(await card(4).locator('[data-field=color]').inputValue(),'#a62b63');assert.equal(await card(5).locator('[data-field=color]').inputValue(),'#ffffff');
    const retained=await card(5).boundingBox();assert.equal(created.length+edited.length+signatures,0);await action(4,'save').click();await ready(7);await done(1);
    assert.equal(await card(7).locator('[data-field=x]').inputValue(),'103');assert.equal(await card(5).locator('[data-field=x]').inputValue(),'101');const after=await card(5).boundingBox();assert(Math.abs(retained.x-after.x)<2);assert.deepEqual(created.map(x=>x.productId),[4]);assert.equal(edited.length,1);
    const downloaded=page.waitForEvent('download');await el('export-text').click();const saved=JSON.parse(fs.readFileSync(await (await downloaded).path(),'utf8'));assert.equal(saved.items.length,30);assert.equal(saved.items[0].baseImage.carouselIndex,2);assert.equal(saved.items[0].regions[0].color,'#A62B63');
    assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);console.log('通过',mode);return;
   }
-  await page.waitForFunction(()=>document.querySelector('#temu-custom-region').shadowRoot.querySelectorAll('.card').length===3);
+  await page.waitForFunction(n=>document.querySelector('#temu-custom-region').shadowRoot.querySelectorAll('.card').length===n,mode==='textStart'?6:3);
   if(mode==='textStart'){
    await ready(1);await ready(2);assert.equal(await card(1).locator('[data-role=mode]').inputValue(),'text');await draw(1);assert(await action(1,'save').isEnabled());
    await el('mode-image').click();assert.match(await card(1).locator('.boxes').innerText(),/区域 0/);await draw(1);await el('mode-text').click();assert.match(await card(1).locator('.boxes').innerText(),/区域 1/);await el('mode-image').click();assert.match(await card(1).locator('.boxes').innerText(),/区域 1/);
@@ -125,6 +157,7 @@ async function scenario(browser,mode) {
    await card(1).locator('.note').filter({hasText:'文字区域已导入'}).waitFor();assert(await action(1,'save').isEnabled());assert(await card(1).locator('[data-role=background]').isDisabled());
    if(mode==='textScale'){assert.equal(await card(1).locator('[data-field=x]').inputValue(),'117');assert.equal(await card(1).locator('[data-field=y]').inputValue(),'234');assert.match(await card(1).locator('.note').innerText(),/等比例换算/);}
    if(mode==='textConcurrent'){
+    await el('text-concurrency').selectOption('2');
     await card(2).locator('.note').filter({hasText:'文字区域已导入'}).waitFor();await card(3).locator('.note').filter({hasText:'文字区域已导入'}).waitFor();
     await action(1,'save').click();await action(2,'save').click();await action(3,'save').click();await el('stats').filter({hasText:'后台 3　进行中 2　等待 1'}).waitFor();await el('background').filter({hasText:'SPU 1 · 正在创建模板'}).filter({hasText:'SPU 2 · 正在创建模板'}).waitFor();assert.equal(maxInflight,2);assert.equal(created.length,2);await el('mode-image').click();
     releaseSecond();await el('background').filter({hasText:'SPU 3 · 正在创建模板'}).waitFor();releaseFirst();releaseThird();await done(3);
@@ -274,4 +307,4 @@ async function scenario(browser,mode) {
  }catch(e){await page.screenshot({path:'/tmp/temu-fail-'+mode+'.png'});console.error(mode,errors,await el('panel').innerText());console.error(await page.locator('canvas').evaluateAll(nodes=>nodes.map(n=>({rect:n.getBoundingClientRect().toJSON(),parent:n.parentElement.getBoundingClientRect().toJSON()}))));throw e;}
  finally{release();holdNext();releaseFirst();releaseSecond();releaseThird();await page.close();}
 }
-(async()=>{const browser=await chromium.launch({channel:'chrome',headless:true});try{for(const mode of (process.env.TEMU_REGION_CASES?.split(',')||['textBatchFlow','textConcurrent','textLostEdit','textChangedCode','textFontMissing','textDraft','textSubmit','textScale','textMismatch','textStart','textNormal','textLocal','textDimensions','textDuplicate','textPages','concurrent','concurrentFailure','concurrentShop','sameProductLock','queueLimit','normal','compact','pipeline','pages','stop','limit','readDelay','bound','legacy','lostAdd','lostEdit','changed','shop','missing']))await scenario(browser,mode);}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});
+(async()=>{const browser=await chromium.launch({channel:'chrome',headless:true});try{for(const mode of (process.env.TEMU_REGION_CASES?.split(',')||['bulkPage','bulkAll','bulkFour','bulkStop','bulkLimit','bulkDimensions','bulkDuplicate','bulkLostEdit','textBatchFlow','textConcurrent','textLostEdit','textChangedCode','textFontMissing','textDraft','textSubmit','textScale','textMismatch','textStart','textNormal','textLocal','textDimensions','textDuplicate','textPages','concurrent','concurrentFailure','concurrentShop','sameProductLock','queueLimit','normal','compact','pipeline','pages','stop','limit','readDelay','bound','legacy','lostAdd','lostEdit','changed','shop','missing']))await scenario(browser,mode);}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

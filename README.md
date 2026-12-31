@@ -8,9 +8,9 @@ TEMU ScriptCat 自改版脚本，去掉本地下载器依赖，并支持 GitHub 
 
 ## 安装地址
 
-- TEMU 批量设置定制区域 v1.4.0（独立安装） https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-custom-region.user.js
-  - 在[商品列表](https://agentseller.temu.com/goods/list)点「定制区域」，先在顶部选择图片或文字模式，再点「开始扫描全部商品」，打开不自动扫描。接近全屏横排显示 3 款。每款独立提交，该位置立即补下一款，其他两款的位置和框选保留，后台同时处理 2 款，每款内部依次上传、创建模板、绑定和核对。后台最多容纳 8 款（含正在处理），面板分别显示进行中和等待数量。
-  - 保留原图片模式。文字模式导入生图批次 JSON，按 SKC 货号匹配，取线上第 2 张图，自动定位区域和填入颜色、官方 DynaPuff、居中、15 字及必填设置，逐款提交并回读全部尺码和模板内容。线上图等比例放大时自动换算坐标，不读取本地图片。
+- TEMU 批量设置定制区域 v1.5.0（独立安装） https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-custom-region.user.js
+  - 在[商品列表](https://agentseller.temu.com/goods/list)点「定制区域」，先选择图片或文字模式，再点「开始扫描全部商品」，打开不自动扫描。图片模式接近全屏横排显示 3 款，每款提交后原位补款。后台最多容纳 8 款（含正在处理），文字批量任务超过容量时自动接续，面板分别显示本次结果、进行中和等待数量。
+  - 图片模式保持三款横排、逐款提交和后台两款。文字模式导入生图 JSON，按 SKC 货号匹配、读取线上第 2 张图，每页最多 30 款，可滚动检查或放大微调。点「提交本页 XX 款」或「全部提交 XX 款」自动处理，默认 3 款并发，可选 2 / 3 / 4。固定本次名单和设置，限流暂停后续任务，回执不明只复查。文字模板和全部尺码仍完整回读，不读取本地图片、不改库存。
   - 默认第 2 张轮播图，人工框选，支持放大。自动跨页扫描，每页 50 条，上限 200 页 / 10000 条，未覆盖数据明确提示。只处理全托单 SKC 定制款，旧绑定跳过，不修改库存。
   - 后台归零前请勿刷新或切店。异常可定位并复查，回执不明不自动重发。使用、接口、恢复与离线验证见[定制区域说明](docs/custom-region.md)。
 - 1 提交核价: https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/temu-life-1-price.user.js
