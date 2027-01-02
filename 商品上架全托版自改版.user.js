@@ -1,12 +1,12 @@
 // ==UserScript==
-// @name         商品上架全托版自改版 v1.7.24
+// @name         商品上架全托版自改版 v1.7.25
 // @namespace    https://github.com/Frank-jpeg/scriptcat-temu-noexe
 // @description  上架商品（全托管）；断点续传、可续跑失败项；表格/图片/模板在浏览器内处理，不依赖杨总下载器
 // @author       TonyTonyYang（改造：去除下载器依赖 + 续传）
 // @match        https://agentseller.temu.com/goods/list*
 // @match        https://agentseller.temu.com/goods/edit*
 // @grant        none
-// @version      1.7.24
+// @version      1.7.25
 // @downloadURL  https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // @updateURL    https://raw.githubusercontent.com/Frank-jpeg/scriptcat-temu-noexe/main/%E5%95%86%E5%93%81%E4%B8%8A%E6%9E%B6%E5%85%A8%E6%89%98%E7%89%88%E8%87%AA%E6%94%B9%E7%89%88.user.js
 // ==/UserScript==
@@ -384,7 +384,7 @@ function buildConfirmed(row, note) {
 }
 
     // 由 build.py 注入，与脚本头 @version 保持一致。
-    const SCRIPT_VERSION = '1.7.24';
+    const SCRIPT_VERSION = '1.7.25';
     // ===== 图片规则 / SKU 配置：统一给界面与执行前校验使用 =====
     function listingSkus(productModel) {
         const skcs = productModel && productModel.model && productModel.model.productSkcReqs;
@@ -655,7 +655,61 @@ function buildConfirmed(row, note) {
         const summary = el('span', '', '尚未开始'); summary.className = 'wz-summary';
         const btnHide = el('button'); btnHide.type = 'button'; btnHide.className = 'wz-hide';
         const body = el('div'); body.className = 'wz-body';
-        head.append(titleEl, summary, btnHide); panel.append(head,body); box.append(shade,panel);
+        const batchCard = el('div'); batchCard.className = 'wz-batch'; batchCard.hidden = true;
+        const batchTop = el('div'); batchTop.className = 'wz-batch-top';
+        const batchTitle = el('strong', '', '当前批次');
+        const batchStatus = el('span'); batchStatus.className = 'wz-batch-status';
+        batchTop.append(batchTitle, batchStatus);
+        const batchFolder = el('div'); batchFolder.className = 'wz-batch-folder';
+        const batchSheet = el('div'); batchSheet.className = 'wz-batch-sheet';
+        const batchTimes = el('div'); batchTimes.className = 'wz-batch-times';
+        const batchResults = el('div'); batchResults.className = 'wz-batch-results';
+        const batchNote = el('div'); batchNote.className = 'wz-batch-note'; batchNote.hidden = true;
+        batchCard.append(batchTop, batchFolder, batchSheet, batchTimes, batchResults, batchNote);
+        head.append(titleEl, summary, btnHide); panel.append(head,batchCard,body); box.append(shade,panel);
+        let currentBatch = null, batchRestored = false;
+        const batchColors = {成功:'#16763a',失败:'#c52d35',跳过:'#596675',待核对:'#9a5300',未完成:'#9a5300'};
+        const batchTime = value => Number.isFinite(value) ? new Date(value + 8*3600000).toISOString().slice(0,19).replace('T',' ') : '未记录';
+        const renderBatchResults = text => {
+            batchResults.replaceChildren(el('span', 'color:#596675;', '结果：'));
+            String(text || '运行中').split('；').forEach(part => {
+                const label = part.trim();
+                const status = Object.keys(batchColors).find(key => label.startsWith(key + ' '));
+                const item = el('span', 'color:' + (batchColors[status] || '#285777') + ';', label);
+                item.className = 'wz-batch-result';
+                if (status) item.dataset.status = status;
+                batchResults.appendChild(item);
+            });
+        };
+        const renderBatchNote = () => {
+            const historical = batchRestored ? (currentBatch.finishedAt ? '历史记录。' : '历史记录未记结束；刷新后不会自动运行，请先核对原批次。') : '';
+            const text = historical + (currentBatch.note || '');
+            batchNote.textContent = text ? '说明：' + text : '';
+            batchNote.hidden = !text;
+        };
+        const renderCurrentBatch = (record, restored = false) => {
+            currentBatch = record ? {...record} : null; batchRestored = restored;
+            batchCard.hidden = !currentBatch;
+            if (!currentBatch) return;
+            batchTitle.textContent = restored ? '最近批次（历史记录）' : '当前批次';
+            batchStatus.textContent = (record.action === 'submit' ? '正式上架' : '只存草稿') + ' · ' +
+                (restored ? (record.finishedAt ? '已结束' : '未记结束') : (record.finishedAt ? '已结束' : '运行中'));
+            batchFolder.textContent = '图片文件夹：' + (record.folderName || '未记录');
+            batchSheet.textContent = '表格：' + (record.excelName || '未记录');
+            batchTimes.replaceChildren(
+                el('span', '', '开始：' + batchTime(record.startedAt)),
+                el('span', '', '结束：' + (record.finishedAt ? batchTime(record.finishedAt) : restored ? '未记录' : '运行中'))
+            );
+            renderBatchResults(record.result); renderBatchNote();
+        };
+        const updateBatchResults = () => {
+            if (!currentBatch || batchRestored || currentBatch.finishedAt || !runRows) return;
+            const values = [...runRows.values()];
+            if (!values.length) return;
+            const parts = Object.keys(batchColors).map(status => status + ' ' + values.filter(row => status === '未完成' ?
+                !['成功','失败','跳过','待核对'].includes(row.status) : row.status === status).length + ' 款');
+            renderBatchResults(parts.join('；'));
+        };
         if (!document.getElementById('temuWizardStyle')) {
             const st = el('style'); st.id = 'temuWizardStyle';
             st.textContent = `
@@ -666,6 +720,15 @@ function buildConfirmed(row, note) {
 #temuListingWizard .wz-title{font-size:17px;font-weight:700;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 #temuListingWizard .wz-summary{margin-left:auto;color:#285777;background:#edf4f8;border-radius:6px;padding:4px 9px;white-space:nowrap;font-variant-numeric:tabular-nums;}
 #temuListingWizard .wz-hide{cursor:pointer;border:1px solid #c8d4de;border-radius:7px;color:#244156;background:white;padding:5px 12px;white-space:nowrap;}
+#temuListingWizard .wz-batch{flex:none;min-height:0;max-height:40%;overflow:auto;margin:10px 16px 0;padding:10px 14px;background:#fff;border:1px solid #cbdce9;border-left:4px solid #285777;border-radius:10px;font-size:13px;line-height:1.6;overflow-wrap:anywhere;}
+#temuListingWizard .wz-batch-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:3px;color:#24485e;}
+#temuListingWizard .wz-batch-status{padding:1px 8px;border-radius:5px;background:#edf4f8;color:#285777;font-size:12px;}
+#temuListingWizard .wz-batch-folder{font-size:15px;font-weight:700;color:#17496e;white-space:pre-wrap;user-select:text;}
+#temuListingWizard .wz-batch-sheet{color:#244156;}
+#temuListingWizard .wz-batch-times{display:flex;gap:6px 24px;flex-wrap:wrap;color:#596675;font-size:12px;font-variant-numeric:tabular-nums;}
+#temuListingWizard .wz-batch-results{display:flex;align-items:center;gap:4px 8px;flex-wrap:wrap;margin-top:5px;}
+#temuListingWizard .wz-batch-result{padding:2px 8px;border:1px solid currentColor;border-radius:6px;font-weight:600;background:#fff;}
+#temuListingWizard .wz-batch-note{margin-top:6px;padding:5px 8px;border-radius:6px;background:#fff6e8;color:#824700;white-space:pre-wrap;}
 #temuListingWizard .wz-body{min-height:0;overflow:auto;overscroll-behavior:contain;display:grid;grid-template-columns:minmax(290px,1fr) minmax(0,1.8fr);grid-template-areas:"progress progress" "model settings" "files settings" "action settings" ". settings";align-content:start;gap:12px;padding:16px;}
 #temuListingWizard .wz-body>div{min-width:0;margin:0!important;overflow-wrap:anywhere;}
 #temuListingWizard .wz-progress{grid-area:progress;} #temuListingWizard .wz-model{grid-area:model;} #temuListingWizard .wz-files{grid-area:files;} #temuListingWizard .wz-settings{grid-area:settings;} #temuListingWizard .wz-action{grid-area:action;align-self:start;}
@@ -674,10 +737,10 @@ function buildConfirmed(row, note) {
 #temuListingWizard .wz-files>div{flex-wrap:wrap;}
 #temuListingWizard .wz-settings input:not([type=hidden]),#temuListingWizard .wz-settings select{float:none!important;min-width:0!important;max-width:100%!important;}
 #temuListingWizard input[type=hidden]{display:none!important;} #temuListingWizard .wz-settings label{white-space:normal!important;line-height:1.5;}
-@media(max-width:799px){#temuListingWizard .wz-panel{width:calc(100% - 12px);height:calc(100% - 12px);} #temuListingWizard .wz-body{display:flex;flex-direction:column;padding:8px;gap:8px;} #temuListingWizard .wz-head{gap:6px;padding:10px;} #temuListingWizard .wz-title{font-size:14px;} #temuListingWizard .wz-action{align-self:stretch;}}
+@media(max-width:799px){#temuListingWizard .wz-panel{width:calc(100% - 12px);height:calc(100% - 12px);} #temuListingWizard .wz-body{display:flex;flex-direction:column;padding:8px;gap:8px;} #temuListingWizard .wz-head{gap:6px;padding:10px;} #temuListingWizard .wz-title{font-size:14px;} #temuListingWizard .wz-batch{margin:8px 8px 0;padding:8px 10px;} #temuListingWizard .wz-action{align-self:stretch;}}
 #temuListingWizard.wz-collapsed{inset:50% 0 auto auto;transform:translateY(-50%);}
 #temuListingWizard.wz-collapsed .wz-panel,#temuListingWizard.wz-collapsed .wz-head{position:static;width:auto;height:auto;background:transparent;border:0;box-shadow:none;padding:0;}
-#temuListingWizard.wz-collapsed .wz-shade,#temuListingWizard.wz-collapsed .wz-body,#temuListingWizard.wz-collapsed .wz-title,#temuListingWizard.wz-collapsed .wz-summary{display:none;}
+#temuListingWizard.wz-collapsed .wz-shade,#temuListingWizard.wz-collapsed .wz-body,#temuListingWizard.wz-collapsed .wz-title,#temuListingWizard.wz-collapsed .wz-summary,#temuListingWizard.wz-collapsed .wz-batch{display:none;}
 #temuListingWizard.wz-collapsed .wz-panel{border-radius:9px 0 0 9px;box-shadow:0 2px 12px #10243830;} #temuListingWizard.wz-collapsed .wz-hide{padding:11px 13px;background:#24485e;color:white;border:0;border-radius:0;}`;
             document.head.appendChild(st);
         }
@@ -1295,7 +1358,9 @@ function buildConfirmed(row, note) {
             historyTitle.textContent = '上传记录（' + records.length + '）';
             historyText.textContent = (error ? error + '\n' : '') + (listingUploadLogText(records) || '还没有上传记录');
         };
-        renderHistory(loadListingUploadLog(mallId));
+        const initialHistory = loadListingUploadLog(mallId);
+        renderHistory(initialHistory);
+        if (initialHistory.length) renderCurrentBatch(initialHistory[0], true);
         const downloadHistory = el('button', 'cursor:pointer;', '下载文字记录');
         downloadHistory.type = 'button';
         downloadHistory.addEventListener('click', () => {
@@ -1354,10 +1419,16 @@ function buildConfirmed(row, note) {
 
         rundata.ui = {
             setCustomization: showCustomization,
+            setCurrentBatch: record => renderCurrentBatch(record),
             setUploadHistory(records, error) { renderHistory(records, error); },
-            setRunRows(rows) { runRows=rows; },
+            setRunRows(rows) { runRows=rows; updateBatchResults(); },
             setRunResult(t) { runResult.textContent=t; runResult.style.display=t?'block':'none'; },
-            setStage(t) { stage.textContent = t || ''; },
+            setStage(t) {
+                stage.textContent = t || '';
+                if (currentBatch && !batchRestored && !currentBatch.finishedAt) {
+                    currentBatch.note = t || ''; renderBatchNote();
+                }
+            },
             setProductStep(code,index,total,key,info){
                 let node=activeSteps.get(code);
                 if(!node){node=el('div','');activeSteps.set(code,node);productSteps.appendChild(node);}
@@ -1421,6 +1492,7 @@ function buildConfirmed(row, note) {
                 body.scrollTop = 0;
             },
             setStats(s, rows) {
+                updateBatchResults();
                 resultRows=(rows || []).slice();
                 exportBtn.style.display=resultRows.length ? 'block' : 'none';
                 nDone.textContent = s.done;
@@ -2717,6 +2789,7 @@ async function captureTemplate(productId, name) {
 
         const persistUploadLog = () => {
             if (!uploadLog) return;
+            ui.setCurrentBatch?.(uploadLog);
             try { ui.setUploadHistory?.(saveListingUploadLog(mallId, uploadLog)); }
             catch (error) { ui.setUploadHistory?.(loadListingUploadLog(mallId), '本次上传记录未保存：' + error.message); }
         };
